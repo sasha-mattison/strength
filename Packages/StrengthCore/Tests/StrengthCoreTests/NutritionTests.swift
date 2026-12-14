@@ -95,4 +95,47 @@ import Testing
         #expect(t == MacroTotals(kcal: 150, protein: 2, carbs: 4, fat: 6))
         #expect(NutritionCalc.totals([]) == .zero)
     }
+
+    @Test func seedsUSDAFoods() throws {
+        let db = try AppDatabase.inMemory()
+        let n = try db.writer.read { try Food.filter(Column("source") == FoodSource.usda).fetchCount($0) }
+        #expect(n > 5000)
+    }
+
+    @Test func searchFindsChickenBreast() throws {
+        let db = try AppDatabase.inMemory()
+        let hits = try db.searchFoods("chicken breast")
+        #expect(!hits.isEmpty)
+        let first = hits[0].name.lowercased()
+        #expect(first.contains("chicken") && first.contains("breast"))
+        #expect(try db.searchFoods("chick bre").isEmpty == false)
+    }
+
+    @Test func customFoodsRankFirst() throws {
+        let db = try AppDatabase.inMemory()
+        let saved = try db.saveFood(Food(name: "Chicken breast (my deli)", source: .custom,
+                                         kcal: 110, protein: 20, carbs: 1, fat: 2))
+        #expect(saved.id != nil)
+        #expect(try db.searchFoods("chicken breast").first?.id == saved.id)
+    }
+
+    @Test func emptyQueryReturnsRecentFoods() throws {
+        let db = try AppDatabase.inMemory()
+        #expect(try db.searchFoods("").isEmpty)
+        let hits = try db.searchFoods("oats")
+        let pick = hits[hits.count - 1]
+        try db.writer.write { d in
+            var e = FoodLogEntry(day: "2026-12-14", meal: .breakfast, foodId: pick.id, name: pick.name, grams: 50,
+                                 kcal: 1, protein: 1, carbs: 1, fat: 1, origin: .search)
+            try e.insert(d)
+        }
+        #expect(try db.searchFoods("").map(\.id) == [pick.id])
+        #expect(try db.searchFoods("oats").first?.id == pick.id)
+        #expect(try db.searchFoods("   ").count == 1)
+    }
+
+    @Test func punctuationInQueryDoesNotThrow() throws {
+        let db = try AppDatabase.inMemory()
+        _ = try db.searchFoods("chicken, \"breast\" (raw) AND* -x:")
+    }
 }

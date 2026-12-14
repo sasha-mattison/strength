@@ -204,7 +204,46 @@ public final class AppDatabase: @unchecked Sendable {
             }
         }
 
+        migrator.registerMigration("seedFoods") { db in
+            try SeedFoods.insertAll(db)
+        }
+
         return migrator
+    }
+}
+
+// MARK: - Bundled USDA foods (FoodData Central Foundation + SR Legacy, public domain)
+
+enum SeedFoods {
+    struct Raw: Decodable {
+        var name: String
+        var kcal: Double
+        var protein: Double
+        var carbs: Double
+        var fat: Double
+        var fiber: Double?
+        var sugar: Double?
+        var sodiumMg: Double?
+        var servingGrams: Double?
+        var servingLabel: String?
+    }
+
+    /// One prepared statement, run inside the migration's transaction.
+    static func insertAll(_ db: Database) throws {
+        guard let url = Bundle.module.url(forResource: "usda-foods", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let raws = try JSONDecoder().decode([Raw].self, from: Data(contentsOf: url))
+        let statement = try db.makeStatement(sql: """
+            INSERT INTO food (name, source, kcal, protein, carbs, fat, fiber, sugar, sodiumMg, servingGrams, servingLabel)
+            VALUES (?, 'usda', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """)
+        for r in raws {
+            statement.arguments = [
+                r.name, r.kcal, r.protein, r.carbs, r.fat, r.fiber, r.sugar, r.sodiumMg, r.servingGrams, r.servingLabel,
+            ]
+            try statement.execute()
+        }
     }
 }
 

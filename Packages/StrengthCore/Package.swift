@@ -12,7 +12,7 @@ let package = Package(
         .target(
             name: "StrengthCore",
             dependencies: [.product(name: "GRDB", package: "GRDB.swift")],
-            resources: [.copy("Resources/exercises.json")],
+            resources: [.copy("Resources/exercises.json"), .copy("Resources/usda-foods.json")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
