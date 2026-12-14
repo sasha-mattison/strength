@@ -103,6 +103,8 @@ struct SwipeTabBar: View {
     @State private var scrubbing = false
     /// What the bar shows as selected; animates on its own so the pages can jump without it.
     @State private var highlight = 0
+    @State private var lastSwap = Date.distantPast
+    @State private var pendingSwap: Task<Void, Never>?
     private static let itemWidth: CGFloat = 80
     private static let itemSpacing: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,12 +118,31 @@ struct SwipeTabBar: View {
 
     /// Bar taps and scrubs jump straight to the page (no scrolling past the ones in between);
     /// only the bar's highlight animates.
+    ///
+    /// Page swaps are paced: UIKit's pager asserts (crash in UINavigationBar layout) if it's asked to
+    /// swap pages several times before the previous swap has laid out. The highlight moves instantly;
+    /// the page follows at most every `minSwapInterval`, always landing on the latest choice.
     private func select(_ i: Int) {
         highlight = i
+        let wait = Self.minSwapInterval - Date.now.timeIntervalSince(lastSwap)
+        guard wait > 0 else { commit(); return }
+        guard pendingSwap == nil else { return }   // already scheduled; it reads `highlight` when it fires
+        pendingSwap = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(wait))
+            pendingSwap = nil
+            if !Task.isCancelled { commit() }
+        }
+    }
+
+    private func commit() {
+        guard tab != highlight else { return }
+        lastSwap = .now
         var t = Transaction()
         t.disablesAnimations = true
-        withTransaction(t) { tab = i }
+        withTransaction(t) { tab = highlight }
     }
+
+    private static let minSwapInterval: TimeInterval = 0.25
 
     var body: some View {
         HStack(spacing: Self.itemSpacing) {
@@ -171,7 +192,10 @@ struct SwipeTabBar: View {
         .scaleEffect(scrubbing && !reduceMotion ? 1.04 : 1)
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: highlight)
         // Finger swipes on the pages move the highlight too.
-        .onChange(of: tab) { _, new in highlight = new }
+        .onChange(of: tab) { _, new in
+            // Finger swipes on the pages move the highlight (unless a bar choice is still queued).
+            if pendingSwap == nil { highlight = new }
+        }
     }
 }
 
