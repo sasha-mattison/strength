@@ -153,4 +153,34 @@ import Testing
         #expect(n.servingGrams == 55)
         #expect(n.servingLabel == "2/3 cup")
     }
+
+    @Test func fixesOCRLetterDigitConfusions() {
+        let n = LabelParser.parse([
+            "Serving size 1 oz (28g)",
+            "Calories 23O",
+            "Total Fat 1Og 13%",
+            "Sodium l6Omg",
+            "Total Carbohydrate l2g",
+            "Protein I5g",
+            "Dietary Fiber |g",
+        ])
+        #expect(n.servingGrams == 28)
+        #expect(n.servingLabel == "1 oz")
+        #expect(n.kcal == 230)
+        #expect(n.fat == 10)
+        #expect(n.sodiumMg == 160)
+        #expect(n.carbs == 12)
+        #expect(n.protein == 15)
+    }
+
+    @Test func confusionFixLeavesWordsAlone() {
+        let n = LabelParser.parse(["Total Fat 8g", "Sodium 140mg", "Total Carbohydrate 20g", "Protein 7g", "Calories 110", "Serving size 12oz (340g)"])
+        #expect(n.fat == 8)
+        #expect(n.sodiumMg == 140)
+        #expect(n.carbs == 20)
+        #expect(n.protein == 7)
+        #expect(n.kcal == 110)
+        #expect(n.servingGrams == 340)
+        #expect(n.servingLabel == "12oz")
+    }
 }

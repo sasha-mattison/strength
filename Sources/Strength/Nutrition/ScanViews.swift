@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import StrengthCore
 import SwiftUI
@@ -21,21 +22,39 @@ struct LabelScanView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var scanner = ScannerFeed()
+    /// nil until checked (and, on first use, asked) in `.task`.
+    @State private var camera: AVAuthorizationStatus?
+    @State private var liveScanAvailable = false
 
-    private var liveScanAvailable: Bool {
-        DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-    }
+    private var cameraBlocked: Bool { camera == .denied || camera == .restricted }
+    private static let readFailedText = "Couldn't read any text in that photo. Try again closer, flat and well lit."
 
     var body: some View {
         Group {
             if let lines {
                 LabelConfirmForm(parsed: LabelParser.parse(lines), lines: lines,
-                                 makeDraft: makeDraft, onSave: onSave, onRescan: { self.lines = nil })
+                                 makeDraft: makeDraft, onSave: onSave, onRescan: {
+                                    scanner.pieces = []
+                                    self.lines = nil
+                                })
+            } else if camera == nil {
+                ProgressView()
             } else if liveScanAvailable {
                 liveScan
             } else {
                 stillFallback
             }
+        }
+        .task {
+            // isAvailable is false until camera access is granted, so ask before choosing live or photo.
+            var status = AVCaptureDevice.authorizationStatus(for: .video)
+            if status == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+                status = AVCaptureDevice.authorizationStatus(for: .video)
+            }
+            camera = status
+            liveScanAvailable = status == .authorized
+                && DataScannerViewController.isSupported && DataScannerViewController.isAvailable
         }
         .navigationTitle("Scan label")
         .navigationBarTitleDisplayMode(.inline)
@@ -74,6 +93,14 @@ struct LabelScanView: View {
             DataScannerView(feed: scanner)
                 .ignoresSafeArea(edges: .bottom)
             VStack(spacing: 10) {
+                if readFailed {
+                    Text(Self.readFailedText)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 10))
+                }
                 Text(scanner.pieces.isEmpty ? "Fill the frame with the nutrition table"
                      : "\(scanner.pieces.count) text blocks found")
                     .font(.subheadline.weight(.semibold))
@@ -98,7 +125,7 @@ struct LabelScanView: View {
     private var stillFallback: some View {
         List {
             Section {
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                if UIImagePickerController.isSourceTypeAvailable(.camera), !cameraBlocked {
                     Button { showCamera = true } label: { Label("Take photo of label", systemImage: "camera") }
                 }
                 PhotosPicker(selection: $photoItem, matching: .images) {
@@ -107,7 +134,7 @@ struct LabelScanView: View {
                 Button { lines = [] } label: { Label("Enter values by hand", systemImage: "square.and.pencil") }
             } footer: {
                 Text(readFailed
-                     ? "Couldn't read any text in that photo. Try again closer, flat and well lit."
+                     ? Self.readFailedText
                      : DataScannerViewController.isSupported
                         ? "Live scanning needs camera access. You can allow it in Settings, or use a photo."
                         : "Live scanning isn't available on this device. Use a photo of the label.")

@@ -222,7 +222,28 @@ public enum LabelParser {
         for lead in ["of which", "incl."] where s.hasPrefix(lead) {
             s = String(s.dropFirst(lead.count)).trimmingCharacters(in: CharacterSet(charactersIn: " :-\t"))
         }
-        return s
+        return fixDigitConfusions(s)
+    }
+
+    /// OCR reads 0 as o and 1 as l, i or |. Next to a digit ("1og", "23o", "l2g") those letters are
+    /// digits; elsewhere ("total", "sodium") they are left alone. "12oz" keeps its "oz".
+    static func fixDigitConfusions(_ s: String) -> String {
+        var c = Array(s)
+        func digit(_ i: Int) -> Bool { i >= 0 && i < c.count && c[i].isASCII && c[i].isNumber }
+        var changed = true
+        while changed {
+            changed = false
+            for i in c.indices where digit(i - 1) || digit(i + 1) {
+                switch c[i] {
+                case "o" where !(i + 1 < c.count && c[i + 1] == "z"):
+                    c[i] = "0"; changed = true
+                case "l", "i", "|":
+                    c[i] = "1"; changed = true
+                default: break
+                }
+            }
+        }
+        return String(c)
     }
 
     /// The text after the first keyword found anywhere in the line.
