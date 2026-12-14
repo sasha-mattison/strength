@@ -18,8 +18,12 @@ private enum NutritionSheet: Identifiable {
 struct NutritionTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
-    @State private var date = Date.now
+    /// Days back from today (0 = today). `today` is refreshed when the day changes, so an app left
+    /// open overnight rolls over instead of logging into yesterday.
+    @State private var offset = 0
+    @State private var today = Date.now
     @State private var profile: NutritionProfile?
     @State private var goal: DailyGoal?
     @State private var entries: [FoodLogEntry] = []
@@ -27,8 +31,9 @@ struct NutritionTab: View {
     @State private var sheet: NutritionSheet?
     @State private var proteinBanner: String?
 
+    private var date: Date { Calendar.current.date(byAdding: .day, value: -offset, to: today) ?? today }
     private var dayKey: String { date.dayKey() }
-    private var isToday: Bool { Calendar.current.isDateInToday(date) }
+    private var isToday: Bool { offset == 0 }
     private var totals: MacroTotals { NutritionCalc.totals(entries) }
 
     var body: some View {
@@ -56,7 +61,7 @@ struct NutritionTab: View {
             }
             .overlay(alignment: .top) {
                 if let proteinBanner {
-                    GoodLiftBanner(text: proteinBanner)
+                    GoodLiftBanner(text: proteinBanner, accessibilityPrefix: "Goal reached")
                         .id(proteinBanner)
                         .padding(.top, 8)
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
@@ -65,6 +70,8 @@ struct NutritionTab: View {
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.3), value: proteinBanner)
             .sensoryFeedback(.success, trigger: proteinBanner) { _, new in new != nil }
             .task(id: "\(model.revision)|\(dayKey)") { load() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = .now }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { today = .now } }
             .sheet(item: $sheet) { sheet in
                 sheetContent(sheet).appChrome(model)
             }
@@ -170,7 +177,7 @@ struct NutritionTab: View {
         HStack(spacing: 4) {
             Button { shiftDay(-1) } label: { Image(systemName: "chevron.left") }
                 .accessibilityLabel("Previous day")
-            Button { date = .now } label: {
+            Button { offset = 0 } label: {
                 Text(dayLabel).font(.subheadline.weight(.semibold)).fixedSize()
             }
             .buttonStyle(.plain)
@@ -182,9 +189,8 @@ struct NutritionTab: View {
     }
 
     private var dayLabel: String {
-        let cal = Calendar.current
-        if cal.isDateInToday(date) { return "Today" }
-        if cal.isDateInYesterday(date) { return "Yesterday" }
+        if offset == 0 { return "Today" }
+        if offset == 1 { return "Yesterday" }
         return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
@@ -209,7 +215,9 @@ struct NutritionTab: View {
         case .edit(let entry):
             NavigationStack {
                 EntryEditor(draft: entry, food: nil) { updated in
-                    if model.perform({ try model.db.updateEntry(updated) }) != nil { self.sheet = nil }
+                    let ok = model.perform({ try model.db.updateEntry(updated) }) != nil
+                    if ok { self.sheet = nil }
+                    return ok
                 }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { self.sheet = nil } }
@@ -221,8 +229,7 @@ struct NutritionTab: View {
     // MARK: Data
 
     private func shiftDay(_ by: Int) {
-        guard let d = Calendar.current.date(byAdding: .day, value: by, to: date) else { return }
-        date = min(d, .now)
+        offset = max(offset - by, 0)
     }
 
     private func load() {

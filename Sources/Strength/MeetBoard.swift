@@ -92,6 +92,8 @@ struct JudgeLights: View {
 
 struct GoodLiftBanner: View {
     let text: String
+    /// VoiceOver prefix before `text`.
+    var accessibilityPrefix = "Personal record"
     @State private var on = false
 
     var body: some View {
@@ -110,7 +112,7 @@ struct GoodLiftBanner: View {
         .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
         .onAppear { on = true }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Personal record: \(text)")
+        .accessibilityLabel("\(accessibilityPrefix): \(text)")
     }
 }
 

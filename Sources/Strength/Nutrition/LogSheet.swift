@@ -108,8 +108,10 @@ struct LogSheet: View {
                      origin: .manual, loggedAt: loggedAt)
     }
 
-    private func save(_ entry: FoodLogEntry) {
-        if model.perform({ try model.db.addEntry(entry) }) != nil { dismiss() }
+    private func save(_ entry: FoodLogEntry) -> Bool {
+        guard model.perform({ try model.db.addEntry(entry) }) != nil else { return false }
+        dismiss()
+        return true
     }
 }
 
@@ -164,12 +166,14 @@ private struct FoodRow: View {
 /// typed values.
 struct EntryEditor: View {
     let food: Food?
-    let onSave: (FoodLogEntry) -> Void
+    /// Returns true when the entry was saved; on failure Save is enabled again.
+    let onSave: (FoodLogEntry) -> Bool
 
     private enum Amount: Hashable { case grams, servings }
 
     @Environment(AppModel.self) private var model
     @State private var draft: FoodLogEntry
+    @State private var saving = false
     @State private var amount: Amount = .grams
     @State private var gramsText: String
     @State private var servingsText = "1"
@@ -182,7 +186,7 @@ struct EntryEditor: View {
     /// Per-100 g basis: the food, or the entry's own snapshot when editing a logged food.
     private let basis: Food?
 
-    init(draft: FoodLogEntry, food: Food?, onSave: @escaping (FoodLogEntry) -> Void) {
+    init(draft: FoodLogEntry, food: Food?, onSave: @escaping (FoodLogEntry) -> Bool) {
         self.food = food
         self.onSave = onSave
         _draft = State(initialValue: draft)
@@ -324,8 +328,12 @@ struct EntryEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { if let e = result { onSave(e) } }
-                    .disabled(result == nil)
+                Button("Save") {
+                    guard !saving, let e = result else { return }
+                    saving = true
+                    if !onSave(e) { saving = false }
+                }
+                .disabled(result == nil || saving)
             }
         }
     }

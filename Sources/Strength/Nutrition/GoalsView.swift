@@ -41,6 +41,7 @@ struct GoalsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var loaded = false
+    @State private var saving = false
     @State private var existing: NutritionProfile?
     @State private var lastWeighIn: BodyWeight?
 
@@ -240,7 +241,7 @@ struct GoalsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save).disabled(!canSave)
+                Button("Save", action: save).disabled(!canSave || saving)
             }
         }
         .task { if !loaded { load() } }
@@ -312,13 +313,14 @@ struct GoalsView: View {
     }
 
     private func save() {
-        guard let profile = draft, weightKg != nil, let w = Input.weight(weight) else { return }
+        guard !saving, let profile = draft, weightKg != nil, let w = Input.weight(weight) else { return }
+        saving = true
         let logWeight = lastWeighIn == nil || weight != initialWeight
         let saved: Void? = model.perform {
             // Weight first: saving the profile then writes today's goal from it.
             if logWeight { try model.db.logBodyWeight(w, unit: model.unit) }
             try model.db.saveNutritionProfile(profile)
         }
-        if saved != nil { dismiss() }
+        if saved != nil { dismiss() } else { saving = false }
     }
 }
