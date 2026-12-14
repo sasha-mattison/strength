@@ -12,6 +12,7 @@ struct LogSheet: View {
     @State private var searching = false
     @State private var results: [Food] = []
     @State private var searched = false
+    @State private var scanningLabel = false
 
     init(day: String, meal: MealSlot) {
         self.day = day
@@ -25,7 +26,7 @@ struct LogSheet: View {
                     HStack(spacing: 4) {
                         CaptureButton(title: "Photo", icon: "camera", enabled: false) {}
                         CaptureButton(title: "Barcode", icon: "barcode.viewfinder", enabled: false) {}
-                        CaptureButton(title: "Label", icon: "doc.text.viewfinder", enabled: false) {}
+                        CaptureButton(title: "Label", icon: "doc.text.viewfinder", enabled: true) { scanningLabel = true }
                         CaptureButton(title: "Describe", icon: "text.bubble", enabled: false) {}
                         CaptureButton(title: "Search", icon: "magnifyingglass", enabled: true) { searching = true }
                     }
@@ -69,6 +70,9 @@ struct LogSheet: View {
             .navigationDestination(for: Food.self) { food in
                 EntryEditor(draft: draft(for: food), food: food, onSave: save)
             }
+            .navigationDestination(isPresented: $scanningLabel) {
+                LabelScanView(makeDraft: { draft(for: $0, origin: .label) }, onSave: save)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
@@ -95,12 +99,12 @@ struct LogSheet: View {
         return Calendar.current.date(byAdding: .hour, value: 12, to: start) ?? start
     }
 
-    private func draft(for food: Food) -> FoodLogEntry {
+    private func draft(for food: Food, origin: LogOrigin = .search) -> FoodLogEntry {
         let grams = food.servingGrams.flatMap { $0 > 0 && $0 <= 5000 ? $0 : nil } ?? 100
         let m = NutritionCalc.amount(of: food, grams: grams)
         return FoodLogEntry(day: day, meal: meal, foodId: food.id, name: food.name, grams: grams,
                             kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat,
-                            origin: .search, loggedAt: loggedAt)
+                            origin: origin, loggedAt: loggedAt)
     }
 
     private var manualDraft: FoodLogEntry {

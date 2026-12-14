@@ -57,7 +57,9 @@ for f in sorted(os.listdir("AppIconFiles")):
 info = {"CFBundleIcons": {
     "CFBundlePrimaryIcon": {"CFBundleIconFiles": ["AppIcon60x60"], "UIPrerenderedIcon": False,
                             "StrengthDisplayName": "Plate S", "StrengthSubtitle": "Default"},
-    "CFBundleAlternateIcons": alts}}
+    "CFBundleAlternateIcons": alts},
+    "NSCameraUsageDescription": "Scan barcodes, nutrition labels and meals.",
+    "NSPhotoLibraryUsageDescription": "Pick a meal photo to estimate its nutrition."}
 with open("Info.plist", "wb") as fh:
     plistlib.dump(info, fh)
 lines = ["version: 1", "bundleID: com.sasha.strength", "product: Strength",

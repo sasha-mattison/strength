@@ -111,5 +111,9 @@
 			<false/>
 		</dict>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan barcodes, nutrition labels and meals.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pick a meal photo to estimate its nutrition.</string>
 </dict>
 </plist>
