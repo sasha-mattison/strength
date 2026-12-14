@@ -282,4 +282,75 @@ private let curl = Exercise(id: "curl", name: "Curl", equipment: "dumbbell", pri
         rows = try db.templateRows(dayId: day.id!)
         #expect(rows.allSatisfy { $0.item.supersetGroup == nil }) // lone member dissolved
     }
+
+    @Test func unlinkFromNextSplitsCircuit() throws {
+        let db = try AppDatabase.inMemory()
+        let day = try db.addDay(name: "Arms")
+        for ex in ["Pullups", "Barbell_Curl", "Hammer_Curls", "Dips_-_Triceps_Version"] { try db.addTemplateItem(dayId: day.id!, exerciseId: ex) }
+        var rows = try db.templateRows(dayId: day.id!)
+        for i in 0..<3 { try db.linkTemplateItemWithNext(id: rows[i].item.id!) }
+        // A-B-C-D; split after A: A alone (dissolved), B-C-D stay a circuit.
+        try db.unlinkTemplateItemFromNext(id: rows[0].item.id!)
+        rows = try db.templateRows(dayId: day.id!)
+        #expect(rows[0].item.supersetGroup == nil)
+        #expect(rows[1].item.supersetGroup != nil && rows[1].item.supersetGroup == rows[3].item.supersetGroup)
+        // Split after C: B-C pair, D alone.
+        try db.unlinkTemplateItemFromNext(id: rows[2].item.id!)
+        rows = try db.templateRows(dayId: day.id!)
+        #expect(rows[1].item.supersetGroup != nil && rows[1].item.supersetGroup == rows[2].item.supersetGroup)
+        #expect(rows[3].item.supersetGroup == nil)
+    }
+
+    @Test func deletingTemplateItemDissolvesPair() throws {
+        let db = try AppDatabase.inMemory()
+        let day = try db.addDay(name: "Pull")
+        for ex in ["Pullups", "Barbell_Curl"] { try db.addTemplateItem(dayId: day.id!, exerciseId: ex) }
+        var rows = try db.templateRows(dayId: day.id!)
+        try db.linkTemplateItemWithNext(id: rows[0].item.id!)
+        try db.deleteTemplateItem(id: rows[1].item.id!)
+        rows = try db.templateRows(dayId: day.id!)
+        #expect(rows.count == 1 && rows[0].item.supersetGroup == nil)
+    }
+
+    @Test func inputLimitsAndSafeFormatting() throws {
+        #expect(Input.weight("137,5") == 137.5)
+        #expect(Input.weight("inf") == nil && Input.weight("1e400") == nil && Input.weight("99999999999999999999") == nil)
+        #expect(Input.reps("999999999999999999") == nil && Input.reps("8") == 8)
+        #expect(Fmt.weight(.infinity) == "—" && Fmt.weight(1e20) == "—")
+
+        let db = try AppDatabase.inMemory()
+        let day = try db.addDay(name: "Push")
+        try db.addTemplateItem(dayId: day.id!, exerciseId: "Pullups", sets: 1)
+        let session = try db.startSession(day: day)
+        var set = try db.sessionRows(sessionId: session.id!)[0].sets[0]
+        set.weight = .infinity
+        set.reps = Int.max
+        try db.updateSet(set)
+        let stored = try db.sessionRows(sessionId: session.id!)[0].sets[0]
+        #expect(stored.weight == 0 && stored.reps == Input.maxReps)
+    }
+
+    @Test func editingSessionStartShiftsSetTimes() throws {
+        let db = try AppDatabase.inMemory()
+        let day = try db.addDay(name: "Push")
+        try db.addTemplateItem(dayId: day.id!, exerciseId: "Pullups", sets: 1)
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var session = try db.startSession(day: day, at: start)
+        var set = try db.sessionRows(sessionId: session.id!)[0].sets[0]
+        set.weight = 0; set.reps = 8
+        try db.updateSet(set)
+        try db.completeSet(id: set.id!, at: start.addingTimeInterval(600))
+        try db.finishSession(id: session.id!, rpe: 7, updateTemplate: false, at: start.addingTimeInterval(1800))
+        session = try #require(try db.session(id: session.id!))
+        session.startedAt = start.addingTimeInterval(-2 * 86_400)
+        session.endedAt = session.startedAt.addingTimeInterval(1800)
+        try db.updateSession(session)
+        let moved = try db.sessionRows(sessionId: session.id!)[0].sets[0]
+        #expect(moved.loggedAt == start.addingTimeInterval(600 - 2 * 86_400))
+    }
+
+    @Test func browsingShowsWholeLibrary() throws {
+        let db = try AppDatabase.inMemory()
+        #expect(try db.searchExercises(query: "").count > 800)
+    }
 }

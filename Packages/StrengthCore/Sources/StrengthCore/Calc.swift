@@ -199,11 +199,45 @@ public enum Calc {
     }
 }
 
+// MARK: - Input limits
+
+/// Bounds for user-entered numbers. Everything written to the database passes through these.
+public enum Input {
+    public static let maxWeight: Double = 5000
+    public static let maxReps = 1000
+    public static let maxIncrement: Double = 1000
+
+    /// "135", "137,5" → 135 / 137.5; nil for empty, non-numeric, non-finite or out-of-range text.
+    public static func weight(_ text: String) -> Double? {
+        guard let v = Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")),
+              v.isFinite, v >= 0, v <= maxWeight else { return nil }
+        return v
+    }
+
+    public static func reps(_ text: String) -> Int? {
+        guard let v = Int(text.trimmingCharacters(in: .whitespaces)), v >= 0, v <= maxReps else { return nil }
+        return v
+    }
+
+    public static func clampWeight(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), maxWeight) : 0 }
+    public static func clampReps(_ v: Int) -> Int { min(max(v, 0), maxReps) }
+
+    /// Clamps a set's numbers into range before it is stored.
+    public static func sanitize(_ set: SetEntry) -> SetEntry {
+        var s = set
+        s.weight = clampWeight(s.weight)
+        s.reps = clampReps(s.reps)
+        return s
+    }
+}
+
 // MARK: - Formatting helpers
 
 public enum Fmt {
     /// "135", "137.5", "61.25"
     public static func weight(_ value: Double) -> String {
+        // Stored values are clamped by Input.sanitize, but never trap on bad data.
+        guard value.isFinite, abs(value) < 1e12 else { return "—" }
         let rounded = (value * 100).rounded() / 100
         if rounded == rounded.rounded() { return String(Int(rounded)) }
         var s = String(format: "%.2f", rounded)

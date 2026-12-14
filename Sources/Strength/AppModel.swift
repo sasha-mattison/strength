@@ -79,7 +79,8 @@ final class AppModel {
     }
 
     func startRest(seconds: Int) {
-        guard seconds > 0 else { return }
+        // No rest for this exercise: still clear the previous exercise's timer.
+        guard seconds > 0 else { stopRest(); return }
         restTotal = seconds
         restEndsAt = Date.now.addingTimeInterval(TimeInterval(seconds))
         scheduleRestNotification()

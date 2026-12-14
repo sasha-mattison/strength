@@ -480,7 +480,7 @@ struct SessionDetail: View {
                     ForEach(row.sets) { set in
                         Button { editingSet = set } label: {
                             HStack {
-                                Text(set.setType.badge ?? "\(row.sets.filter { $0.setType == .working && $0.setIndex <= set.setIndex }.count)")
+                                Text(setLabel(set, in: row.sets))
                                     .font(.caption.bold())
                                     .frame(width: 22)
                                     .foregroundStyle(.secondary)

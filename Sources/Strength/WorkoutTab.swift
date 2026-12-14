@@ -95,7 +95,10 @@ struct DayPickerView: View {
             }
             .confirmationDialog("Discard this workout? Logged sets will be deleted.", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard", role: .destructive) {
-                    if let id = open?.id { model.perform { try model.db.deleteSession(id: id) } }
+                    if let id = open?.id {
+                        model.stopRest()
+                        model.perform { try model.db.deleteSession(id: id) }
+                    }
                 }
             }
             .alert("Finish or discard your unfinished workout first.", isPresented: $blockedStart) {
@@ -170,6 +173,12 @@ private enum SessionSheet: Identifiable {
         case .finish: "finish"
         }
     }
+}
+
+/// Working sets are numbered 1, 2, …; other types show their letter (W, F, D, C).
+func setLabel(_ set: SetEntry, in sets: [SetEntry]) -> String {
+    if let badge = set.setType.badge { return badge }
+    return String(sets.filter { $0.setType == .working && $0.setIndex <= set.setIndex }.count)
 }
 
 /// Superset letters (A, B, …) in order of first appearance.
@@ -397,7 +406,7 @@ struct SessionView: View {
                 if index + 1 < rows.count {
                     if isLinkedToNext(index) {
                         Button {
-                            model.perform { try model.db.unlinkSessionItem(id: rows[index + 1].item.id!) }
+                            model.perform { try model.db.unlinkSessionItemFromNext(id: row.item.id!) }
                         } label: { Label("Unlink from next", systemImage: "link.badge.plus") }
                     } else {
                         Button {
@@ -457,7 +466,7 @@ struct SessionView: View {
                 previous: previousSet(for: set, in: row.sets, previous: previous),
                 barbell: row.exercise.equipment?.lowercased() == "barbell",
                 onComplete: { saved, prs in handleCompleted(saved, prs, row: row, index: index) },
-                onEditDetails: { sheet = .editSet(set) },
+                onEditDetails: { sheet = .editSet($0) },
                 rowBackground: supersetBackground(row)
             )
             .id(set.id)
@@ -484,10 +493,7 @@ struct SessionView: View {
     }
 
     /// Working sets are numbered; other types show their letter.
-    private func label(for set: SetEntry, in sets: [SetEntry]) -> String {
-        if let badge = set.setType.badge { return badge }
-        return String(sets.filter { $0.setType == .working && $0.setIndex <= set.setIndex }.count)
-    }
+    private func label(for set: SetEntry, in sets: [SetEntry]) -> String { setLabel(set, in: sets) }
 
     /// Last time's matching set: warm-ups line up with warm-ups, everything else by position.
     private func previousSet(for set: SetEntry, in sets: [SetEntry], previous: [SetEntry]) -> SetEntry? {
@@ -571,11 +577,13 @@ private struct SetRowView: View {
     let previous: SetEntry?
     var barbell = false
     let onComplete: (SetEntry, PRFlags) -> Void
-    let onEditDetails: () -> Void
+    /// Receives the set with the values currently typed in the row.
+    let onEditDetails: (SetEntry) -> Void
     var rowBackground: Color? = nil
 
     @State private var weightText = ""
     @State private var repsText = ""
+    @State private var lastWritten: SetEntry?
     @FocusState private var focus: Field?
     private enum Field { case weight, reps }
 
@@ -592,7 +600,7 @@ private struct SetRowView: View {
                 )) {
                     ForEach(SetType.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                Button { onEditDetails() } label: { Label(set.note == nil ? "Add note" : "Edit note", systemImage: "note.text") }
+                Button { onEditDetails(current) } label: { Label(set.note == nil ? "Add note" : "Edit note", systemImage: "note.text") }
             } label: {
                 if let art = set.setType.badgeArtwork {
                     art.resizable()
@@ -635,7 +643,11 @@ private struct SetRowView: View {
                 .overlay(alignment: .leading) {
                     if barbell { PlateTick(color: PlateColor.color(weight: current.weight, unit: model.unit)).padding(.leading, 4) }
                 }
-                .onChange(of: weightText) { save() }
+                .onChange(of: weightText) { old, new in
+                    // Refuse keystrokes that make an invalid or out-of-range number.
+                    if !new.isEmpty, new != ".", new != ",", Input.weight(new) == nil { weightText = old; return }
+                    save()
+                }
 
             TextField(previous.map { String($0.reps) } ?? "0", text: $repsText)
                 .keyboardType(.numberPad)
@@ -644,7 +656,10 @@ private struct SetRowView: View {
                 .font(.board(.title3))
                 .frame(width: 52, height: 34)
                 .background(.quaternary.opacity(set.completed ? 0 : 0.6), in: RoundedRectangle(cornerRadius: 7))
-                .onChange(of: repsText) { save() }
+                .onChange(of: repsText) { old, new in
+                    if !new.isEmpty, Input.reps(new) == nil { repsText = old; return }
+                    save()
+                }
 
             Button(action: toggleComplete) {
                 JudgeLights(lit: set.completed, size: 6)
@@ -664,7 +679,10 @@ private struct SetRowView: View {
             .animation(.easeOut(duration: 0.25), value: set.completed)
         )
         .onAppear(perform: syncFromSet)
-        .onChange(of: set) { syncFromSet() }
+        .onChange(of: set) {
+            lastWritten = nil   // a reload means `set` matches the database again
+            syncFromSet()
+        }
     }
 
     private var typeColor: Color {
@@ -684,14 +702,14 @@ private struct SetRowView: View {
     /// The set with the text fields applied, in the display unit.
     private var current: SetEntry {
         var s = set
-        if let w = parseWeight(weightText) {
+        if let w = Input.weight(weightText) {
             s.weight = w
             s.unit = model.unit
         } else if weightText.isEmpty {
             s.weight = 0
             s.unit = model.unit
         }
-        s.reps = Int(repsText) ?? (repsText.isEmpty ? 0 : s.reps)
+        s.reps = Input.reps(repsText) ?? (repsText.isEmpty ? 0 : s.reps)
         return s
     }
 
@@ -704,8 +722,11 @@ private struct SetRowView: View {
 
     private func save() {
         let s = current
-        guard s.weight != set.weight || s.reps != set.reps || s.unit != set.unit else { return }
+        // Quiet saves don't reload `set`, so compare against what was last written.
+        let stored = lastWritten ?? set
+        guard s.weight != stored.weight || s.reps != stored.reps || s.unit != stored.unit else { return }
         model.performQuietly { try model.db.updateSet(s) }
+        lastWritten = s
     }
 
     private func toggleComplete() {

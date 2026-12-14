@@ -150,7 +150,7 @@ struct DayEditor: View {
                     .contextMenu {
                         if index + 1 < rows.count {
                             if linkedToNext(index) {
-                                Button { model.perform { try model.db.unlinkTemplateItem(id: rows[index + 1].item.id!) } } label: {
+                                Button { model.perform { try model.db.unlinkTemplateItemFromNext(id: row.item.id!) } } label: {
                                     Label("Unlink from next", systemImage: "link.badge.plus")
                                 }
                             } else {

@@ -44,7 +44,8 @@ public struct ExportRow: Sendable {
 // MARK: - Exercises
 
 extension AppDatabase {
-    public func searchExercises(query: String, equipment: String? = nil, limit: Int = 200) throws -> [Exercise] {
+    /// `limit` nil returns every match (the library is under 1,000 rows).
+    public func searchExercises(query: String, equipment: String? = nil, limit: Int? = nil) throws -> [Exercise] {
         try writer.read { db in
             var request = Exercise.all()
             let q = query.trimmingCharacters(in: .whitespaces)
@@ -54,10 +55,9 @@ extension AppDatabase {
                 request = request.filter(Column("name").like(pattern) || Column("primaryMuscles").like(pattern))
             }
             if let equipment { request = request.filter(Column("equipment") == equipment) }
-            return try request
-                .order(Column("isCustom").desc, Column("name").collating(.localizedCaseInsensitiveCompare))
-                .limit(limit)
-                .fetchAll(db)
+            request = request.order(Column("isCustom").desc, Column("name").collating(.localizedCaseInsensitiveCompare))
+            if let limit { request = request.limit(limit) }
+            return try request.fetchAll(db)
         }
     }
 
@@ -78,7 +78,9 @@ extension AppDatabase {
     }
 
     public func saveExercise(_ exercise: Exercise) throws {
-        try writer.write { try exercise.save($0) }
+        var ex = exercise
+        ex.increment = ex.increment.isFinite ? min(max(ex.increment, 0), Input.maxIncrement) : 0
+        try writer.write { try ex.save($0) }
     }
 
     @discardableResult
@@ -170,7 +172,10 @@ extension AppDatabase {
     }
 
     public func deleteTemplateItem(id: Int64) throws {
-        _ = try writer.write { try TemplateItem.deleteOne($0, key: id) }
+        try writer.write { db in
+            try Self.unlink(db, table: "templateItem", parent: "dayId", id: id)
+            _ = try TemplateItem.deleteOne(db, key: id)
+        }
     }
 
     public func reorderTemplateItems(_ ids: [Int64]) throws {
@@ -265,8 +270,21 @@ extension AppDatabase {
         _ = try writer.write { try WorkoutSession.deleteOne($0, key: id) }
     }
 
+    /// Saves a session. If its start time moved, its sets' logged times move by the same amount,
+    /// so exports and records keep matching the workout's date.
     public func updateSession(_ session: WorkoutSession) throws {
-        try writer.write { try session.update($0) }
+        try writer.write { db in
+            if let id = session.id, let old = try WorkoutSession.fetchOne(db, key: id) {
+                let delta = session.startedAt.timeIntervalSince(old.startedAt)
+                if delta != 0 {
+                    for var set in try SetEntry.filter(Column("sessionId") == id).fetchAll(db) {
+                        set.loggedAt = set.loggedAt.addingTimeInterval(delta)
+                        try set.update(db)
+                    }
+                }
+            }
+            try session.update(db)
+        }
     }
 
     public func session(id: Int64) throws -> WorkoutSession? {
@@ -347,6 +365,15 @@ extension AppDatabase {
         try writer.write { try Self.unlink($0, table: "sessionItem", parent: "sessionId", id: id) }
     }
 
+    /// Splits this item's group between it and the next item.
+    public func unlinkSessionItemFromNext(id: Int64) throws {
+        try writer.write { try Self.splitAfter($0, table: "sessionItem", parent: "sessionId", id: id) }
+    }
+
+    public func unlinkTemplateItemFromNext(id: Int64) throws {
+        try writer.write { try Self.splitAfter($0, table: "templateItem", parent: "dayId", id: id) }
+    }
+
     public func linkTemplateItemWithNext(id: Int64) throws {
         try writer.write { try Self.linkWithNext($0, table: "templateItem", parent: "dayId", id: id) }
     }
@@ -371,6 +398,25 @@ extension AppDatabase {
         try db.execute(sql: "UPDATE \(table) SET supersetGroup = ? WHERE id IN (?, ?)", arguments: [group, id, nextId])
         if let theirs, theirs != group {
             try db.execute(sql: "UPDATE \(table) SET supersetGroup = ? WHERE \(parent) = ? AND supersetGroup = ?", arguments: [group, p, theirs])
+        }
+    }
+
+    /// Splits a group between `id` and the item after it: later members get a new group id.
+    /// Either half left with a single member is dissolved.
+    static func splitAfter(_ db: Database, table: String, parent: String, id: Int64) throws {
+        guard let row = try Row.fetchOne(db, sql: "SELECT \(parent) AS p, supersetGroup FROM \(table) WHERE id = ?", arguments: [id]),
+              let group: Int = row["supersetGroup"] else { return }
+        let p: Int64 = row["p"]
+        let members = try Int64.fetchAll(db, sql: "SELECT id FROM \(table) WHERE \(parent) = ? AND supersetGroup = ? ORDER BY sortOrder, id", arguments: [p, group])
+        guard let index = members.firstIndex(of: id), index + 1 < members.count else { return }
+        let before = Array(members[...index])
+        let after = Array(members[(index + 1)...])
+        let newGroup = (try Int.fetchOne(db, sql: "SELECT MAX(supersetGroup) FROM \(table) WHERE \(parent) = ?", arguments: [p]) ?? group) + 1
+        for (ids, g) in [(before, group), (after, newGroup)] {
+            let value: Int? = ids.count < 2 ? nil : g
+            for itemId in ids {
+                try db.execute(sql: "UPDATE \(table) SET supersetGroup = ? WHERE id = ?", arguments: [value, itemId])
+            }
         }
     }
 
@@ -490,14 +536,14 @@ extension AppDatabase {
     public func logSet(_ set: SetEntry) throws -> (SetEntry, PRFlags) {
         try writer.write { db in
             let prior = try SetEntry.filter(Column("exerciseId") == set.exerciseId && Column("completed") == true).fetchAll(db)
-            var saved = set
+            var saved = Input.sanitize(set)
             try saved.insert(db)
             return (saved, Calc.prs(for: saved, prior: prior))
         }
     }
 
     public func updateSet(_ set: SetEntry) throws {
-        try writer.write { try set.update($0) }
+        try writer.write { try Input.sanitize(set).update($0) }
     }
 
     public func deleteSet(id: Int64) throws {

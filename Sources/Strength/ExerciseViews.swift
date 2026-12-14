@@ -263,7 +263,8 @@ struct ExerciseSettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if let inc = Double(incrementText.replacingOccurrences(of: ",", with: ".")), inc >= 0 {
+                        if let inc = Double(incrementText.replacingOccurrences(of: ",", with: ".")),
+                           inc.isFinite, inc >= 0, inc <= Input.maxIncrement {
                             exercise.increment = inc
                         }
                         model.perform { try model.db.saveExercise(exercise) }
@@ -334,8 +335,8 @@ struct SetEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        set.weight = parseWeight(weightText) ?? set.weight
-                        set.reps = Int(repsText) ?? set.reps
+                        set.weight = Input.weight(weightText) ?? set.weight
+                        set.reps = Input.reps(repsText) ?? set.reps
                         let note = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
                         set.note = note.isEmpty ? nil : note
                         model.perform { try model.db.updateSet(set) }
@@ -352,9 +353,7 @@ struct SetEditor: View {
     }
 }
 
-func parseWeight(_ text: String) -> Double? {
-    Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
-}
+func parseWeight(_ text: String) -> Double? { Input.weight(text) }
 
 struct MusclePicker: View {
     @Binding var selection: Set<Muscle>
