@@ -169,16 +169,16 @@ import Testing
         let now = testDate, day = "2026-12-13"
         try db.saveNutritionProfile(profile(.maintain), now: now, calendar: utc)
         #expect(try db.goal(for: day, now: now, calendar: utc) == nil)
-        try db.logBodyWeight(176.37, unit: .lb, at: now, calendar: utc)
+        try db.logBodyWeight(176.37, unit: .lb, at: now, now: now, calendar: utc)
         #expect(try db.goal(for: day, now: now, calendar: utc)?.kcal == 2760)
-        try db.logBodyWeight(85, unit: .kg, at: now, calendar: utc)
+        try db.logBodyWeight(85, unit: .kg, at: now, now: now, calendar: utc)
         let g85 = try #require(try db.goal(for: day, now: now, calendar: utc))
         #expect(g85.kcal != 2760)
         #expect(try db.bodyWeights(since: nil).count == 1)
         var p = profile(.maintain)
         p.retargetOnWeighIn = false
         try db.saveNutritionProfile(p, now: now, calendar: utc)
-        try db.logBodyWeight(90, unit: .kg, at: now, calendar: utc)
+        try db.logBodyWeight(90, unit: .kg, at: now, now: now, calendar: utc)
         #expect(try db.goal(for: day, now: now, calendar: utc) == g85)
         #expect(abs(try #require(try db.latestWeightKg()) - 90) < 0.001)
     }
@@ -187,7 +187,7 @@ import Testing
         let db = try AppDatabase.inMemory()
         let now = testDate, day = "2026-12-13"
         try db.saveNutritionProfile(profile(.maintain), now: now, calendar: utc)
-        try db.logBodyWeight(80, unit: .kg, at: now, calendar: utc)
+        try db.logBodyWeight(80, unit: .kg, at: now, now: now, calendar: utc)
         _ = try db.addEntry(entry(day, 500, at: now), calendar: utc)
         try db.saveNutritionProfile(profile(.cut), now: now.addingTimeInterval(86400), calendar: utc)
         #expect(try db.goal(for: day, now: now, calendar: utc)?.kcal == 2760)
@@ -245,5 +245,40 @@ import Testing
         #expect(weeks[0].daysLogged == 0 && weeks[0].avg == .zero)
         let totals = try db.dailyTotals(from: d1, to: d2)
         #expect(totals[d1]?.kcal == 2000 && totals[d2]?.kcal == 3000)
+    }
+
+    @Test func targetsDayUsesCalendar() {
+        let cal = ny
+        let d = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 30))!
+        #expect(d.dayKey(utc) == "2026-12-14")
+        #expect(NutritionCalc.targets(profile: profile(.maintain), weightKg: 80, on: d, calendar: cal).day == "2026-12-13")
+    }
+
+    @Test func backdatedWeighInLeavesPastGoalAlone() throws {
+        let db = try AppDatabase.inMemory()
+        let now = testDate
+        let past = now.addingTimeInterval(-3 * 86400)
+        try db.saveNutritionProfile(profile(.maintain), now: now, calendar: utc)
+        try db.logBodyWeight(80, unit: .kg, at: now, now: now, calendar: utc)
+        // A backdated weigh-in must not create a snapshot for the past day.
+        try db.logBodyWeight(70, unit: .kg, at: past, now: now, calendar: utc)
+        let pastKey = past.dayKey(utc)
+        let stored = try db.writer.read { try DailyGoal.fetchOne($0, key: pastKey) }
+        #expect(stored == nil)
+        // Nor overwrite an existing one.
+        let snap = DailyGoal(day: pastKey, kcal: 1234, protein: 1, carbs: 2, fat: 3)
+        try db.writer.write { try snap.save($0) }
+        try db.logBodyWeight(75, unit: .kg, at: past, now: now, calendar: utc)
+        #expect(try db.goal(for: pastKey, now: now, calendar: utc) == snap)
+    }
+
+    @Test func entryDaysFromLoggedAtViaRepo() throws {
+        let db = try AppDatabase.inMemory()
+        let cal = ny
+        let a = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 59))!
+        let b = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 0, minute: 1))!
+        for t in [a, b] { _ = try db.addEntry(entry(t.dayKey(cal), 100, at: t), calendar: cal) }
+        #expect(try db.entries(day: "2026-12-13").count == 1)
+        #expect(try db.entries(day: "2026-12-14").count == 1)
     }
 }

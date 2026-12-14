@@ -60,14 +60,16 @@ extension AppDatabase {
         }
     }
 
-    /// One row per day (replaced on re-log). Retargets that day's goal when `retargetOnWeighIn`.
-    public func logBodyWeight(_ weight: Double, unit: WeightUnit, at: Date = .now, calendar: Calendar = .current) throws {
+    /// One row per day (replaced on re-log). Retargets today's goal when `retargetOnWeighIn`; a backdated
+    /// weigh-in never touches past days' goals.
+    public func logBodyWeight(_ weight: Double, unit: WeightUnit, at: Date = .now, now: Date = .now, calendar: Calendar = .current) throws {
         try writer.write { db in
             let day = at.dayKey(calendar)
             try db.execute(sql: "DELETE FROM bodyWeight WHERE day = ?", arguments: [day])
             var row = BodyWeight(day: day, weight: weight, unit: unit, loggedAt: at)
             try row.insert(db)
-            if let profile = try NutritionProfile.fetchOne(db, key: 1), profile.retargetOnWeighIn {
+            if let profile = try NutritionProfile.fetchOne(db, key: 1), profile.retargetOnWeighIn,
+               day == now.dayKey(calendar) {
                 let kg = unit.convert(weight, to: .kg)
                 try NutritionCalc.targets(profile: profile, weightKg: kg, on: at, calendar: calendar).save(db)
             }

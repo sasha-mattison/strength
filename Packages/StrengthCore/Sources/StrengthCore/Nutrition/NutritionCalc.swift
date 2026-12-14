@@ -54,7 +54,7 @@ public enum NutritionCalc {
             fat = Int((Double(kcal) * profile.fatPercent / 100 / 9).rounded())
             carbs = max(0, Int((Double(kcal - 4 * protein - 9 * fat) / 4).rounded()))
         }
-        return DailyGoal(day: date.dayKey(), kcal: kcal, protein: protein, carbs: carbs, fat: fat)
+        return DailyGoal(day: date.dayKey(calendar), kcal: kcal, protein: protein, carbs: carbs, fat: fat)
     }
 
     /// `food` is per 100 g.
