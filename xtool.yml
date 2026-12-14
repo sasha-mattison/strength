@@ -1,0 +1,20 @@
+version: 1
+bundleID: com.sasha.strength
+product: Strength
+iconPath: Design/AppIcon.png
+infoPath: Info.plist
+resources:
+  - AppIconFiles/AppIcon-Barbell60x60@2x.png
+  - AppIconFiles/AppIcon-Barbell60x60@3x.png
+  - AppIconFiles/AppIcon-Chalk60x60@2x.png
+  - AppIconFiles/AppIcon-Chalk60x60@3x.png
+  - AppIconFiles/AppIcon-Dark60x60@2x.png
+  - AppIconFiles/AppIcon-Dark60x60@3x.png
+  - AppIconFiles/AppIcon-Grid60x60@2x.png
+  - AppIconFiles/AppIcon-Grid60x60@3x.png
+  - AppIconFiles/AppIcon-Iron60x60@2x.png
+  - AppIconFiles/AppIcon-Iron60x60@3x.png
+  - AppIconFiles/AppIcon-Tinted60x60@2x.png
+  - AppIconFiles/AppIcon-Tinted60x60@3x.png
+  - AppIconFiles/AppIcon60x60@2x.png
+  - AppIconFiles/AppIcon60x60@3x.png

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundleAlternateIcons</key>
+		<dict>
+			<key>Barbell</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Barbell60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Loaded Bar</string>
+				<key>StrengthOrder</key>
+				<integer>5</integer>
+				<key>StrengthSubtitle</key>
+				<string>Plated barbell</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+			<key>Chalk</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Chalk60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Chalk</string>
+				<key>StrengthOrder</key>
+				<integer>3</integer>
+				<key>StrengthSubtitle</key>
+				<string>Green on off-white</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+			<key>Dark</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Dark60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Plate S Dark</string>
+				<key>StrengthOrder</key>
+				<integer>1</integer>
+				<key>StrengthSubtitle</key>
+				<string>Orange on black</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+			<key>Grid</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Grid60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Heat Grid</string>
+				<key>StrengthOrder</key>
+				<integer>6</integer>
+				<key>StrengthSubtitle</key>
+				<string>Rising heatmap</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+			<key>Iron</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Iron60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Iron</string>
+				<key>StrengthOrder</key>
+				<integer>4</integer>
+				<key>StrengthSubtitle</key>
+				<string>Orange on slate</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+			<key>Tinted</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIcon-Tinted60x60</string>
+				</array>
+				<key>StrengthDisplayName</key>
+				<string>Graphite</string>
+				<key>StrengthOrder</key>
+				<integer>2</integer>
+				<key>StrengthSubtitle</key>
+				<string>Grey on graphite</string>
+				<key>UIPrerenderedIcon</key>
+				<false/>
+			</dict>
+		</dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>AppIcon60x60</string>
+			</array>
+			<key>StrengthDisplayName</key>
+			<string>Plate S</string>
+			<key>StrengthSubtitle</key>
+			<string>Default</string>
+			<key>UIPrerenderedIcon</key>
+			<false/>
+		</dict>
+	</dict>
+</dict>
+</plist>

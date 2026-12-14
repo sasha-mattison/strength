@@ -1,0 +1,8 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="icon/muscle-freshness">
+<path id="head" d="M11.5 5.5C11.5 6.88071 10.3807 8 9 8C7.61929 8 6.5 6.88071 6.5 5.5C6.5 4.11929 7.61929 3 9 3C10.3807 3 11.5 4.11929 11.5 5.5Z" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="torso" d="M3.5 20.5V16.5C3.50123 15.3866 3.84037 14.2998 4.47258 13.3832C5.10479 12.4667 6.00029 11.7636 7.04069 11.3669C8.08108 10.9703 9.21736 10.8987 10.2993 11.1618C11.3812 11.4248 12.3578 12.01 13.1 12.84" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="refresh-arc" d="M21.25 16.9999C21.2508 17.8675 20.9507 18.7085 20.4008 19.3797C19.851 20.0508 19.0854 20.5106 18.2346 20.6805C17.3838 20.8505 16.5004 20.7202 15.7349 20.3118C14.9694 19.9034 14.3692 19.2422 14.0365 18.4408C13.7039 17.6395 13.6594 16.7476 13.9107 15.9172C14.162 15.0867 14.6934 14.3691 15.4145 13.8866C16.1355 13.4041 17.0016 13.1865 17.8651 13.271C18.7286 13.3555 19.5361 13.7368 20.15 14.3499" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="refresh-arrow" d="M20.15 12.2V14.35H18" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+</g>
+</svg>

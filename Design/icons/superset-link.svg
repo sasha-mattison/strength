@@ -1,0 +1,6 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="icon/superset-link">
+<path id="link-top" d="M12 2.75C13.933 2.75 15.5 4.317 15.5 6.25V9.75C15.5 11.683 13.933 13.25 12 13.25C10.067 13.25 8.5 11.683 8.5 9.75V6.25C8.5 4.317 10.067 2.75 12 2.75Z" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="link-bottom" d="M12 10.75C13.933 10.75 15.5 12.317 15.5 14.25V17.75C15.5 19.683 13.933 21.25 12 21.25C10.067 21.25 8.5 19.683 8.5 17.75V14.25C8.5 12.317 10.067 10.75 12 10.75Z" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+</g>
+</svg>

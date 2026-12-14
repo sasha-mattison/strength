@@ -1,0 +1,11 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="icon/strain-gauge">
+<path id="dial" d="M3.5 17C3.5 14.7457 4.39553 12.5837 5.98959 10.9896C7.58365 9.39553 9.74566 8.5 12 8.5C14.2543 8.5 16.4163 9.39553 18.0104 10.9896C19.6045 12.5837 20.5 14.7457 20.5 17" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="tick-top" d="M12 8.5V10" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="tick-left" d="M5.98999 10.99L7.04999 12.05" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="tick-right" d="M18.01 10.99L16.95 12.05" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="needle" d="M12 17L16 12.5" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="hub" d="M12 18.4001C12.7732 18.4001 13.4 17.7733 13.4 17.0001C13.4 16.2269 12.7732 15.6001 12 15.6001C11.2268 15.6001 10.6 16.2269 10.6 17.0001C10.6 17.7733 11.2268 18.4001 12 18.4001Z" fill="#1C1C1E" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+<path id="base" d="M3.5 20.5H20.5" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke="#1C1C1E"/>
+</g>
+</svg>
