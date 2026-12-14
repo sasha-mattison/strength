@@ -41,22 +41,23 @@ struct RootView: View {
     @State private var epochs = [0, 0, 0]
 
     var body: some View {
-        TabView(selection: $tab) {
-            WorkoutTab()
-                .modifier(TabEntrance(epoch: epochs[0]))
-                .environment(\.revealEpoch, epochs[0])
-                .tabItem { Label("Workout", systemImage: "figure.strengthtraining.traditional") }
-                .tag(0)
-            HistoryTab()
-                .modifier(TabEntrance(epoch: epochs[1]))
-                .environment(\.revealEpoch, epochs[1])
-                .tabItem { Label("History", systemImage: "chart.bar.xaxis") }
-                .tag(1)
-            TemplatesTab()
-                .modifier(TabEntrance(epoch: epochs[2]))
-                .environment(\.revealEpoch, epochs[2])
-                .tabItem { Label("Templates", systemImage: "list.bullet.rectangle") }
-                .tag(2)
+        // Paging container so tabs can be swiped; the tab bar is drawn on top as a floating glass capsule.
+        ZStack(alignment: .bottom) {
+            // The pager stops at the safe area; paint the theme colour behind the status bar and notch.
+            (model.palette.background ?? Color(.systemGroupedBackground))
+                .ignoresSafeArea()
+
+            TabView(selection: $tab) {
+                page(WorkoutTab(), index: 0)
+                page(HistoryTab(), index: 1)
+                page(TemplatesTab(), index: 2)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea(edges: .bottom)
+
+            SwipeTabBar(tab: $tab)
+                .padding(.bottom, 2)
+                .ignoresSafeArea(.keyboard)   // stays put (behind the keyboard) instead of riding on top of it
         }
         .onChange(of: tab) { _, new in epochs[new] += 1 }
         .sensoryFeedback(.selection, trigger: tab)
@@ -69,6 +70,63 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+    }
+}
+
+extension RootView {
+    private func page<V: View>(_ content: V, index: Int) -> some View {
+        content
+            .environment(\.revealEpoch, epochs[index])
+            // Keep content clear of the floating tab bar.
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: SwipeTabBar.height) }
+            .tag(index)
+    }
+}
+
+/// Floating Liquid Glass tab bar for the swipeable tabs.
+struct SwipeTabBar: View {
+    static let height: CGFloat = 70
+    @Binding var tab: Int
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let items: [(title: String, icon: String)] = [
+        ("Workout", "figure.strengthtraining.traditional"),
+        ("History", "chart.bar.xaxis"),
+        ("Templates", "list.bullet.rectangle"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { i in
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { tab = i }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: items[i].icon)
+                            .font(.system(size: 19, weight: .medium))
+                            .frame(height: 24)
+                        Text(items[i].title).font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(tab == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(width: 94, height: 54)
+                    .background {
+                        if tab == i {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.1))
+                                .matchedGeometryEffect(id: "selected", in: selection)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(items[i].title)
+                .accessibilityAddTraits(tab == i ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+        .padding(4)
+        .modifier(FloatingGlass())
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: tab)
     }
 }
 

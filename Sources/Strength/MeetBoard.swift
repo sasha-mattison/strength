@@ -130,23 +130,6 @@ func replay(hide: () -> Void, show: @escaping @MainActor () -> Void) {
     DispatchQueue.main.async { show() }
 }
 
-/// Tab entrance: content rises and fades in each time its tab is selected.
-struct TabEntrance: ViewModifier {
-    let epoch: Int
-    @State private var shown = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown ? 1 : 0.5)
-            .onChange(of: epoch) {
-                replay(hide: { shown = false }) {
-                    withAnimation(.easeOut(duration: 0.2)) { shown = true }
-                }
-            }
-    }
-}
-
 /// Fades and lifts content in once, with an optional stagger index. Reduce Motion: plain fade.
 struct BoardReveal: ViewModifier {
     let index: Int

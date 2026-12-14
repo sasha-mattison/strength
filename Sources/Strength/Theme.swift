@@ -97,14 +97,14 @@ enum ThemePreset: String, CaseIterable, Identifiable {
                 background: Color(red: 0.96, green: 0.95, blue: 0.92),
                 card: Color(red: 1.0, green: 0.99, blue: 0.97),
                 scheme: .light,
-                heat: Color(red: 0.20, green: 0.55, blue: 0.35))
+                heat: accent)
         case .iron:
             Palette(
                 accent: accent,
                 background: Color(red: 0.11, green: 0.12, blue: 0.14),
                 card: Color(red: 0.17, green: 0.18, blue: 0.21),
                 scheme: .dark,
-                heat: Color(red: 0.95, green: 0.55, blue: 0.20))
+                heat: accent)
         }
     }
 }
