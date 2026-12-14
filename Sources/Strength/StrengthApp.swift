@@ -101,6 +101,8 @@ struct SwipeTabBar: View {
     @Binding var tab: Int
     @Namespace private var selection
     @State private var scrubbing = false
+    /// What the bar shows as selected; animates on its own so the pages can jump without it.
+    @State private var highlight = 0
     private static let itemWidth: CGFloat = 80
     private static let itemSpacing: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -112,11 +114,20 @@ struct SwipeTabBar: View {
         ("Templates", "list.bullet.rectangle"),
     ]
 
+    /// Bar taps and scrubs jump straight to the page (no scrolling past the ones in between);
+    /// only the bar's highlight animates.
+    private func select(_ i: Int) {
+        highlight = i
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { tab = i }
+    }
+
     var body: some View {
         HStack(spacing: Self.itemSpacing) {
             ForEach(items.indices, id: \.self) { i in
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { tab = i }
+                    select(i)
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: items[i].icon)
@@ -124,10 +135,10 @@ struct SwipeTabBar: View {
                             .frame(height: 24)
                         Text(items[i].title).font(.caption2.weight(.semibold))
                     }
-                    .foregroundStyle(tab == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .foregroundStyle(highlight == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .frame(width: Self.itemWidth, height: 54)
                     .background {
-                        if tab == i {
+                        if highlight == i {
                             Capsule()
                                 .fill(Color.primary.opacity(0.1))
                                 .matchedGeometryEffect(id: "selected", in: selection)
@@ -137,7 +148,7 @@ struct SwipeTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(items[i].title)
-                .accessibilityAddTraits(tab == i ? [.isSelected, .isButton] : .isButton)
+                .accessibilityAddTraits(highlight == i ? [.isSelected, .isButton] : .isButton)
             }
         }
         // Press and slide along the bar to scrub between tabs; the selection follows the finger.
@@ -148,16 +159,19 @@ struct SwipeTabBar: View {
                     if !scrubbing { withAnimation(.snappy(duration: 0.2)) { scrubbing = true } }
                     let slot = Self.itemWidth + Self.itemSpacing
                     let i = min(max(Int(value.location.x / slot), 0), items.count - 1)
-                    if i != tab {
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { tab = i }
+                    if i != highlight {
+                        select(i)
                     }
                 }
                 .onEnded { _ in withAnimation(.snappy(duration: 0.25)) { scrubbing = false } }
         )
         .padding(4)
+        .onAppear { highlight = tab }
         .modifier(FloatingGlass())
         .scaleEffect(scrubbing && !reduceMotion ? 1.04 : 1)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: tab)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: highlight)
+        // Finger swipes on the pages move the highlight too.
+        .onChange(of: tab) { _, new in highlight = new }
     }
 }
 
