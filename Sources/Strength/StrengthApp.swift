@@ -88,6 +88,7 @@ extension RootView {
     private func page<V: View>(_ content: V, index: Int) -> some View {
         content
             .environment(\.revealEpoch, epochs[index])
+            .environment(\.tabBarClearance, barClearance)
             // Keep content clear of the floating tab bar.
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barClearance) }
             .tag(index)
@@ -171,6 +172,7 @@ extension View {
     /// Model, accent, color scheme and font size. Apply to the root and to every sheet.
     func appChrome(_ model: AppModel) -> some View {
         environment(model)
+            .environment(\.tabBarClearance, 0)
             .tint(model.palette.accent)
             .preferredColorScheme(model.palette.scheme ?? model.appearance.scheme)
             .modifier(FontSizeModifier(size: model.fontSize.size))

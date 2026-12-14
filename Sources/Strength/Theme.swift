@@ -122,11 +122,22 @@ extension View {
 
 private struct ThemedList: ViewModifier {
     let palette: Palette
+    @Environment(\.tabBarClearance) private var clearance
     func body(content: Content) -> some View {
-        if let bg = palette.background {
-            content.scrollContentBackground(.hidden).background(bg)
-        } else {
-            content
+        Group {
+            if let bg = palette.background {
+                content.scrollContentBackground(.hidden).background(bg)
+            } else {
+                content
+            }
         }
+        // Lists on the tab pages get extra room at the bottom so their last rows scroll clear of
+        // the floating tab bar. Sheets reset this to 0 (see appChrome).
+        .contentMargins(.bottom, clearance, for: .scrollContent)
     }
+}
+
+extension EnvironmentValues {
+    /// Extra bottom scroll space for content shown under the floating tab bar.
+    @Entry var tabBarClearance: CGFloat = 0
 }
