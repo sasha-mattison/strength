@@ -99,6 +99,9 @@ struct SwipeTabBar: View {
     static let height: CGFloat = 70
     @Binding var tab: Int
     @Namespace private var selection
+    @State private var scrubbing = false
+    private static let itemWidth: CGFloat = 80
+    private static let itemSpacing: CGFloat = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let items: [(title: String, icon: String)] = [
@@ -109,7 +112,7 @@ struct SwipeTabBar: View {
     ]
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Self.itemSpacing) {
             ForEach(items.indices, id: \.self) { i in
                 Button {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { tab = i }
@@ -121,7 +124,7 @@ struct SwipeTabBar: View {
                         Text(items[i].title).font(.caption2.weight(.semibold))
                     }
                     .foregroundStyle(tab == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    .frame(width: 80, height: 54)
+                    .frame(width: Self.itemWidth, height: 54)
                     .background {
                         if tab == i {
                             Capsule()
@@ -136,8 +139,23 @@ struct SwipeTabBar: View {
                 .accessibilityAddTraits(tab == i ? [.isSelected, .isButton] : .isButton)
             }
         }
+        // Press and slide along the bar to scrub between tabs; the selection follows the finger.
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if !scrubbing { withAnimation(.snappy(duration: 0.2)) { scrubbing = true } }
+                    let slot = Self.itemWidth + Self.itemSpacing
+                    let i = min(max(Int(value.location.x / slot), 0), items.count - 1)
+                    if i != tab {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { tab = i }
+                    }
+                }
+                .onEnded { _ in withAnimation(.snappy(duration: 0.25)) { scrubbing = false } }
+        )
         .padding(4)
         .modifier(FloatingGlass())
+        .scaleEffect(scrubbing && !reduceMotion ? 1.04 : 1)
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: tab)
     }
 }
