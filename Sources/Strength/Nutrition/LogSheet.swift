@@ -13,6 +13,7 @@ struct LogSheet: View {
     @State private var results: [Food] = []
     @State private var searched = false
     @State private var scanningLabel = false
+    @State private var scanningBarcode = false
 
     init(day: String, meal: MealSlot) {
         self.day = day
@@ -25,7 +26,7 @@ struct LogSheet: View {
                 Section {
                     HStack(spacing: 4) {
                         CaptureButton(title: "Photo", icon: "camera", enabled: false) {}
-                        CaptureButton(title: "Barcode", icon: "barcode.viewfinder", enabled: false) {}
+                        CaptureButton(title: "Barcode", icon: "barcode.viewfinder", enabled: true) { scanningBarcode = true }
                         CaptureButton(title: "Label", icon: "doc.text.viewfinder", enabled: true) { scanningLabel = true }
                         CaptureButton(title: "Describe", icon: "text.bubble", enabled: false) {}
                         CaptureButton(title: "Search", icon: "magnifyingglass", enabled: true) { searching = true }
@@ -73,6 +74,10 @@ struct LogSheet: View {
             .navigationDestination(isPresented: $scanningLabel) {
                 LabelScanView(makeDraft: { draft(for: $0, origin: .label) }, onSave: save)
             }
+            .navigationDestination(isPresented: $scanningBarcode) {
+                BarcodeScanView(makeDraft: { draft(for: $0, origin: .barcode) }, onSave: save(_:food:),
+                                makeLabelDraft: { draft(for: $0, origin: .label) }, onLabelSave: { save($0) })
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
@@ -110,6 +115,13 @@ struct LogSheet: View {
     private var manualDraft: FoodLogEntry {
         FoodLogEntry(day: day, meal: meal, name: "", grams: 0, kcal: 0, protein: 0, carbs: 0, fat: 0,
                      origin: .manual, loggedAt: loggedAt)
+    }
+
+    /// Saves an entry for a scanned food, storing the food first if it came from the product data.
+    private func save(_ entry: FoodLogEntry, food: Food) -> Bool {
+        guard model.perform({ try model.db.addEntry(entry, saving: food) }) != nil else { return false }
+        dismiss()
+        return true
     }
 
     private func save(_ entry: FoodLogEntry) -> Bool {

@@ -29,14 +29,18 @@ extension AppDatabase {
         }
     }
 
-    /// Inserts (no id) or updates a food and returns it with its id.
+    /// Inserts (no id) or updates a food and returns it with its id. A valid barcode is stored in
+    /// its canonical form (`Barcode.normalized`).
     @discardableResult
     public func saveFood(_ food: Food) throws -> Food {
-        try writer.write { db in
-            var saved = food
-            try saved.save(db)
-            return saved
-        }
+        try writer.write { try Self.saveFood(food, $0) }
+    }
+
+    private static func saveFood(_ food: Food, _ db: Database) throws -> Food {
+        var saved = food
+        saved.barcode = food.barcode.map { Barcode.normalized($0) ?? $0 }
+        try saved.save(db)
+        return saved
     }
 }
 
@@ -114,15 +118,29 @@ extension AppDatabase {
     /// Inserts the entry and snapshots that day's goal if missing (and a profile and weight exist).
     @discardableResult
     public func addEntry(_ e: FoodLogEntry, calendar: Calendar = .current) throws -> FoodLogEntry {
+        try writer.write { try Self.addEntry(e, db: $0, calendar: calendar) }
+    }
+
+    /// In one transaction: saves `food` first when it has no id (an Open Food Facts product found by
+    /// barcode, so it shows in recents), points the entry at it, then adds the entry.
+    @discardableResult
+    public func addEntry(_ e: FoodLogEntry, saving food: Food, calendar: Calendar = .current) throws -> FoodLogEntry {
         try writer.write { db in
-            var saved = e
-            try saved.insert(db)
-            if try DailyGoal.fetchOne(db, key: e.day) == nil,
-               let g = try Self.computedGoal(db, day: e.day, now: e.loggedAt, calendar: calendar) {
-                try g.save(db)
-            }
-            return saved
+            let stored = food.id == nil ? try Self.saveFood(food, db) : food
+            var entry = e
+            entry.foodId = stored.id
+            return try Self.addEntry(entry, db: db, calendar: calendar)
         }
+    }
+
+    private static func addEntry(_ e: FoodLogEntry, db: Database, calendar: Calendar) throws -> FoodLogEntry {
+        var saved = e
+        try saved.insert(db)
+        if try DailyGoal.fetchOne(db, key: e.day) == nil,
+           let g = try computedGoal(db, day: e.day, now: e.loggedAt, calendar: calendar) {
+            try g.save(db)
+        }
+        return saved
     }
 
     public func updateEntry(_ e: FoodLogEntry) throws {

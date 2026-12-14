@@ -18,6 +18,7 @@ let package = Package(
         .testTarget(
             name: "StrengthCoreTests",
             dependencies: ["StrengthCore"],
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

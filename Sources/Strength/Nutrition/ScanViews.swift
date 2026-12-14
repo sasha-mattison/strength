@@ -11,6 +11,8 @@ import VisionKit
 /// Live text scanning (VisionKit) when the device supports it; otherwise a still photo read by
 /// Vision. Pushed inside LogSheet's NavigationStack, so the EntryEditor's save closes the sheet.
 struct LabelScanView: View {
+    /// Set when a barcode scan missed: the saved food carries it, so the next scan hits.
+    var barcode: String? = nil
     /// The log entry draft for a saved food.
     let makeDraft: (Food) -> FoodLogEntry
     let onSave: (FoodLogEntry) -> Bool
@@ -32,7 +34,7 @@ struct LabelScanView: View {
     var body: some View {
         Group {
             if let lines {
-                LabelConfirmForm(parsed: LabelParser.parse(lines), lines: lines,
+                LabelConfirmForm(parsed: LabelParser.parse(lines), lines: lines, barcode: barcode,
                                  makeDraft: makeDraft, onSave: onSave, onRescan: {
                                     scanner.pieces = []
                                     self.lines = nil
@@ -46,15 +48,8 @@ struct LabelScanView: View {
             }
         }
         .task {
-            // isAvailable is false until camera access is granted, so ask before choosing live or photo.
-            var status = AVCaptureDevice.authorizationStatus(for: .video)
-            if status == .notDetermined {
-                _ = await AVCaptureDevice.requestAccess(for: .video)
-                status = AVCaptureDevice.authorizationStatus(for: .video)
-            }
-            camera = status
-            liveScanAvailable = status == .authorized
-                && DataScannerViewController.isSupported && DataScannerViewController.isAvailable
+            camera = await CameraAccess.request()
+            liveScanAvailable = CameraAccess.liveScanAvailable(camera)
         }
         .navigationTitle("Scan label")
         .navigationBarTitleDisplayMode(.inline)
@@ -90,8 +85,10 @@ struct LabelScanView: View {
 
     private var liveScan: some View {
         ZStack(alignment: .bottom) {
-            DataScannerView(feed: scanner)
-                .ignoresSafeArea(edges: .bottom)
+            DataScannerView(dataTypes: [.text()]) { [scanner] items in
+                scanner.pieces = ScannerFeed.pieces(items)
+            }
+            .ignoresSafeArea(edges: .bottom)
             VStack(spacing: 10) {
                 if readFailed {
                     Text(Self.readFailedText)
@@ -154,12 +151,218 @@ struct LabelScanView: View {
     }
 }
 
+// MARK: - Barcode scan
+
+/// Scan a packaged food's barcode. Saved foods (custom, label, logged before) match first, then
+/// the downloaded Open Food Facts data. A hit opens the EntryEditor; logging an OFF product saves
+/// it as a food. A miss offers the label scan, which saves the food with this barcode.
+struct BarcodeScanView: View {
+    let makeDraft: (Food) -> FoodLogEntry
+    /// Saves the entry, first storing `food` if it isn't saved yet. True on success.
+    let onSave: (FoodLogEntry, Food) -> Bool
+    /// The label-scan fallback's draft and save.
+    let makeLabelDraft: (Food) -> FoodLogEntry
+    let onLabelSave: (FoodLogEntry) -> Bool
+
+    /// One barcode, one lookup: detections are ignored unless `.scanning`.
+    private enum Phase: Equatable {
+        case scanning
+        case found(Food)
+        case missing(String)
+    }
+
+    @Environment(AppModel.self) private var model
+    @State private var phase = Phase.scanning
+    @State private var editing: Food?
+    @State private var labelFor: String?
+    @State private var camera: AVAuthorizationStatus?
+    @State private var liveScanAvailable = false
+    @State private var dataInstalled = false
+    @State private var typed = ""
+
+    private static let downloadText = "Download food data in Settings"
+
+    var body: some View {
+        Group {
+            if camera == nil {
+                ProgressView()
+            } else if liveScanAvailable {
+                liveScan
+            } else {
+                typedFallback
+            }
+        }
+        .task {
+            dataInstalled = FoodDataLocation.isInstalled
+            camera = await CameraAccess.request()
+            liveScanAvailable = CameraAccess.liveScanAvailable(camera)
+        }
+        .navigationTitle("Scan barcode")
+        .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.success, trigger: phase) { _, new in
+            if case .found = new { return true } else { return false }
+        }
+        .navigationDestination(item: $editing) { food in
+            EntryEditor(draft: makeDraft(food), food: food, onSave: { onSave($0, food) })
+        }
+        .navigationDestination(item: $labelFor) { code in
+            LabelScanView(barcode: code, makeDraft: makeLabelDraft, onSave: onLabelSave)
+        }
+    }
+
+    private var liveScan: some View {
+        ZStack(alignment: .bottom) {
+            DataScannerView(dataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])], multipleItems: false) { items in
+                for case .barcode(let b) in items {
+                    guard let code = b.payloadStringValue else { continue }
+                    lookUp(code, isUPCE: b.observation.symbology == .upce)
+                    return
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 10) {
+                if !dataInstalled, phase == .scanning {
+                    pill("\(Self.downloadText) to look up packaged foods. Foods you've saved still match.")
+                }
+                resultPanel
+            }
+            .padding()
+        }
+    }
+
+    @ViewBuilder private var resultPanel: some View {
+        switch phase {
+        case .scanning:
+            Text("Point at a barcode")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+        case .found(let food):
+            VStack(alignment: .leading, spacing: 10) {
+                BoardCaption("Found")
+                Text(food.name).font(.headline).lineLimit(2)
+                Text("\(NumberText.whole(food.kcal)) kcal · P \(NumberText.short(food.protein)) · C \(NumberText.short(food.carbs)) · F \(NumberText.short(food.fat)) per 100 g")
+                    .font(.board(.caption, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("Scan again", systemImage: "arrow.counterclockwise") { phase = .scanning }
+                        .buttonStyle(.bordered)
+                    Button { editing = food } label: { Text("Log it").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.large)
+            }
+            .padding()
+            .background(.regularMaterial, in: .rect(cornerRadius: 14))
+        case .missing(let code):
+            missPanel(code)
+                .padding()
+                .background(.regularMaterial, in: .rect(cornerRadius: 14))
+        }
+    }
+
+    private func pill(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: .rect(cornerRadius: 10))
+    }
+
+    private func missPanel(_ code: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            BoardCaption(code)
+            Text("Not found. Scan the label instead?").font(.headline)
+            if !dataInstalled {
+                Text("\(Self.downloadText) to look up packaged foods.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Scan again", systemImage: "arrow.counterclockwise") { phase = .scanning }
+                    .buttonStyle(.bordered)
+                Button { labelFor = code } label: {
+                    Label("Scan label", systemImage: "doc.text.viewfinder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+        }
+    }
+
+    /// No live scanner (no camera access, or unsupported): type the number under the barcode.
+    private var typedFallback: some View {
+        List {
+            Section {
+                HStack {
+                    TextField("Barcode number", text: $typed)
+                        .keyboardType(.numberPad)
+                        .font(.board(.body, weight: .semibold))
+                        .onSubmit(lookUpTyped)
+                    Button("Look up", action: lookUpTyped)
+                        .disabled(Barcode.normalized(typed) == nil)
+                }
+            } header: {
+                BoardCaption("Type the barcode")
+            } footer: {
+                Text(DataScannerViewController.isSupported
+                     ? "Live scanning needs camera access. You can allow it in Settings."
+                     : "Live scanning isn't available on this device.")
+            }
+            .themedRow(model.palette)
+
+            if !dataInstalled, phase == .scanning {
+                Section { Text("\(Self.downloadText) to look up packaged foods. Foods you've saved still match.") }
+                    .themedRow(model.palette)
+            }
+            switch phase {
+            case .scanning:
+                EmptyView()
+            case .found(let food):
+                Section {
+                    Button { editing = food } label: { Label("Log \(food.name)", systemImage: "plus.circle") }
+                }
+                .themedRow(model.palette)
+            case .missing(let code):
+                Section { missPanel(code) }.themedRow(model.palette)
+            }
+        }
+        .themedList(model.palette)
+    }
+
+    private func lookUpTyped() {
+        guard Barcode.normalized(typed) != nil else { return }
+        phase = .scanning
+        lookUp(typed, isUPCE: false)
+    }
+
+    private func lookUp(_ code: String, isUPCE: Bool) {
+        guard phase == .scanning, editing == nil, labelFor == nil else { return }
+        let key = (isUPCE ? Barcode.expandUPCE(code).flatMap(Barcode.normalized) : nil) ?? Barcode.normalized(code) ?? code
+        dataInstalled = FoodDataLocation.isInstalled
+        let products = FoodDataLocation.products()
+        guard let result = model.read({ try model.db.lookupBarcode(code, products: products, isUPCE: isUPCE) }) else {
+            phase = .missing(key)
+            return
+        }
+        if let food = result {
+            phase = .found(food)
+            editing = food
+        } else {
+            phase = .missing(key)
+        }
+    }
+}
+
 // MARK: - Confirm form
 
 /// Parsed values, editable, with a name. "Save food & log" stores the food, then opens the
 /// EntryEditor for the amount.
 private struct LabelConfirmForm: View {
     let lines: [String]
+    let barcode: String?
     let makeDraft: (Food) -> FoodLogEntry
     let onSave: (FoodLogEntry) -> Bool
     let onRescan: () -> Void
@@ -184,9 +387,10 @@ private struct LabelConfirmForm: View {
 
     private static let macroRange: ClosedRange<Double> = 0...2000
 
-    init(parsed: LabelNutrition, lines: [String], makeDraft: @escaping (Food) -> FoodLogEntry,
+    init(parsed: LabelNutrition, lines: [String], barcode: String?, makeDraft: @escaping (Food) -> FoodLogEntry,
          onSave: @escaping (FoodLogEntry) -> Bool, onRescan: @escaping () -> Void) {
         self.lines = lines
+        self.barcode = barcode
         self.makeDraft = makeDraft
         self.onSave = onSave
         self.onRescan = onRescan
@@ -342,6 +546,7 @@ private struct LabelConfirmForm: View {
         saving = true
         defer { saving = false }
         f.id = saved?.id
+        f.barcode = barcode
         guard let stored = model.perform({ try model.db.saveFood(f) }) else { return }
         saved = stored
         logging = stored
@@ -364,18 +569,47 @@ private struct LabelConfirmForm: View {
 
 // MARK: - Live scanner
 
+/// Camera permission, shared by the label and barcode scanners.
+enum CameraAccess {
+    /// The current status, asking first if it hasn't been decided. DataScannerViewController's
+    /// isAvailable is false until access is granted, so ask before choosing live or fallback.
+    static func request() async -> AVAuthorizationStatus {
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        return AVCaptureDevice.authorizationStatus(for: .video)
+    }
+
+    @MainActor static func liveScanAvailable(_ status: AVAuthorizationStatus?) -> Bool {
+        status == .authorized && DataScannerViewController.isSupported && DataScannerViewController.isAvailable
+    }
+}
+
 /// The scanner's latest recognised text, as pieces with top-left-origin boxes.
 @Observable final class ScannerFeed {
     var pieces: [OCRPiece] = []
+
+    static func pieces(_ items: [RecognizedItem]) -> [OCRPiece] {
+        items.compactMap { item in
+            guard case .text(let t) = item else { return nil }
+            let b = t.bounds
+            let xs = [b.topLeft.x, b.topRight.x, b.bottomLeft.x, b.bottomRight.x]
+            let ys = [b.topLeft.y, b.topRight.y, b.bottomLeft.y, b.bottomRight.y]
+            return OCRPiece(text: t.transcript, minX: Double(xs.min() ?? 0),
+                            minY: Double(ys.min() ?? 0), maxY: Double(ys.max() ?? 0))
+        }
+    }
 }
 
-/// VisionKit live text scanner. Updates `feed` with every change in recognised text.
+/// VisionKit live scanner. Calls `onItems` with every change in the recognised items.
 struct DataScannerView: UIViewControllerRepresentable {
-    let feed: ScannerFeed
+    let dataTypes: Set<DataScannerViewController.RecognizedDataType>
+    var multipleItems = true
+    let onItems: @MainActor ([RecognizedItem]) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
-        DataScannerViewController(recognizedDataTypes: [.text()], qualityLevel: .accurate,
-                                  recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
+        DataScannerViewController(recognizedDataTypes: dataTypes, qualityLevel: multipleItems ? .accurate : .balanced,
+                                  recognizesMultipleItems: multipleItems, isHighFrameRateTrackingEnabled: false,
                                   isPinchToZoomEnabled: true, isGuidanceEnabled: true, isHighlightingEnabled: true)
     }
 
@@ -383,18 +617,9 @@ struct DataScannerView: UIViewControllerRepresentable {
         guard !vc.isScanning else { return }
         try? vc.startScanning()
         guard context.coordinator.task == nil else { return }
-        let feed = feed
+        let onItems = onItems
         context.coordinator.task = Task { @MainActor in
-            for await items in vc.recognizedItems {
-                feed.pieces = items.compactMap { item in
-                    guard case .text(let t) = item else { return nil }
-                    let b = t.bounds
-                    let xs = [b.topLeft.x, b.topRight.x, b.bottomLeft.x, b.bottomRight.x]
-                    let ys = [b.topLeft.y, b.topRight.y, b.bottomLeft.y, b.bottomRight.y]
-                    return OCRPiece(text: t.transcript, minX: Double(xs.min() ?? 0),
-                                    minY: Double(ys.min() ?? 0), maxY: Double(ys.max() ?? 0))
-                }
-            }
+            for await items in vc.recognizedItems { onItems(items) }
         }
     }
 
