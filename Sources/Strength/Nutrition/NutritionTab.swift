@@ -82,15 +82,39 @@ struct NutritionTab: View {
 
     private var noProfile: some View {
         Section {
-            EmptyStateView(
-                illustration: "empty-no-nutrition",
-                title: "Set your goals",
-                message: "Enter your height, weight and activity to get daily calorie and macro targets.")
-            Button { sheet = .goals } label: {
-                Text("Set your goals").frame(maxWidth: .infinity)
+            VStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(model.palette.accent.opacity(0.16))
+                        .frame(width: 76, height: 76)
+                    Image(systemName: "fork.knife")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(model.palette.accent)
+                }
+                .accessibilityHidden(true)
+                .boardReveal(0)
+                VStack(spacing: 8) {
+                    Text("Set your goals")
+                        .font(.title2.weight(.bold))
+                    Text("Enter your height, weight and activity to get daily calorie and macro targets.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .boardReveal(1)
+                Button { sheet = .goals } label: {
+                    Label("Get started", systemImage: "arrow.right")
+                        .labelStyle(TrailingIconLabel())
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .boardReveal(2)
             }
-            .buttonStyle(.borderedProminent)
-            .listRowBackground(Color.clear)
+            .padding(.vertical, 24)
+            .padding(.horizontal, 8)
         }
         .themedRow(model.palette)
     }
@@ -323,5 +347,15 @@ private struct MacroBar: View {
 
     private func play() {
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.7).delay(0.15)) { shown = true }
+    }
+}
+
+/// Title first, icon after — for forward-moving call-to-action buttons.
+private struct TrailingIconLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.title
+            configuration.icon
+        }
     }
 }
