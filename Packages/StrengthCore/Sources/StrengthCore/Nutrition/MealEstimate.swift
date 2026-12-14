@@ -235,14 +235,14 @@ extension AppDatabase {
 
 /// Lowercase hex SHA-256 of a file, read through a `FileHandle` in `chunkSize` pieces so memory
 /// stays flat on multi-GB model files. Uses CryptoKit where it exists (fast on device) and the
-/// pure-Swift `SHA256Digest` elsewhere (Linux tests).
+/// pure-Swift `PureSHA256` elsewhere (Linux tests).
 public func sha256(of url: URL, chunkSize: Int = 1 << 20) throws -> String {
     let handle = try FileHandle(forReadingFrom: url)
     defer { try? handle.close() }
     #if canImport(CryptoKit)
     var hasher = CryptoKit.SHA256()
     #else
-    var hasher = SHA256Digest()
+    var hasher = PureSHA256()
     #endif
     while true {
         let done: Bool = try autoreleasepool {
@@ -265,7 +265,7 @@ public func sha256(of url: URL, chunkSize: Int = 1 << 20) throws -> String {
 #endif
 
 /// Streaming SHA-256 (FIPS 180-4) in pure Swift, so checksums work in core on Linux.
-public struct SHA256Digest {
+public struct PureSHA256 {
     private static let k: [UInt32] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,

@@ -35,7 +35,7 @@ fi
 # 2. Build (rebuilt only when the export is newer than the database).
 if [[ ! -f "$DB" || "$CSV" -nt "$DB" ]]; then
     echo "Building $DB"
-    (cd "$CACHE" && python3 -I "$REPO/scripts/build-off.py" "$CSV" "$DB")
+    python3 -I "$REPO/scripts/build-off.py" "$CSV" "$DB"
 fi
 size=$(stat -c%s "$DB")
 echo "Built: $DB ($size bytes, $(awk "BEGIN{printf \"%.1f\", $size/1000000}") MB)"

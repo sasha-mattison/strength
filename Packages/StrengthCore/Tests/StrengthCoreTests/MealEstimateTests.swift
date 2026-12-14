@@ -163,7 +163,7 @@ import Testing
     }
 
     @Test func sha256TwoBlockMessage() {
-        var h = SHA256Digest()
+        var h = PureSHA256()
         h.update(Data("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".utf8))
         #expect(h.finalizeHex() == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
     }
