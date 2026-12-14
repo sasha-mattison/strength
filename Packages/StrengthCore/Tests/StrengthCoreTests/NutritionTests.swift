@@ -48,4 +48,51 @@ import Testing
         let date = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 0, minute: 30))!
         #expect(date.dayKey(cal) == "2026-12-14")
     }
+
+    private var testDate: Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 12))!
+    }
+
+    private func profile(_ preset: GoalPreset) -> NutritionProfile {
+        NutritionProfile(sex: .male, birthYear: 1996, heightCm: 180, activity: .moderate, preset: preset)
+    }
+
+    @Test func targetsFromProfile() {
+        let d = testDate
+        #expect(abs(NutritionCalc.maintenanceKcal(profile: profile(.maintain), weightKg: 80, on: d) - 2759.0) < 0.1)
+        let m = NutritionCalc.targets(profile: profile(.maintain), weightKg: 80, on: d)
+        #expect(m.kcal == 2760 && m.protein == 176 && m.fat == 77 && m.carbs == 341)
+        #expect(NutritionCalc.targets(profile: profile(.cut), weightKg: 80, on: d).kcal == 2210)
+        #expect(NutritionCalc.targets(profile: profile(.bulk), weightKg: 80, on: d).kcal == 3030)
+    }
+
+    @Test func customTargetsUnchanged() {
+        var p = profile(.custom)
+        p.customKcal = 2500
+        p.macroMode = .custom
+        p.customProtein = 200; p.customCarbs = 250; p.customFat = 70
+        let g = NutritionCalc.targets(profile: p, weightKg: 80, on: testDate)
+        #expect(g.kcal == 2500 && g.protein == 200 && g.carbs == 250 && g.fat == 70)
+    }
+
+    @Test func carbsNeverNegative() {
+        var p = profile(.maintain)
+        p.proteinPerLb = 3.0
+        #expect(NutritionCalc.targets(profile: p, weightKg: 80, on: testDate).carbs == 0)
+    }
+
+    @Test func amountScales() {
+        let food = Food(name: "X", source: .custom, kcal: 200, protein: 10, carbs: 20, fat: 4)
+        let a = NutritionCalc.amount(of: food, grams: 50)
+        #expect(a.kcal == 100 && a.protein == 5 && a.carbs == 10 && a.fat == 2)
+    }
+
+    @Test func totalsSum() {
+        let e = { (k: Double) in FoodLogEntry(day: "2026-12-13", meal: .lunch, name: "a", grams: 1, kcal: k, protein: 1, carbs: 2, fat: 3, origin: .manual) }
+        let t = NutritionCalc.totals([e(100), e(50)])
+        #expect(t == MacroTotals(kcal: 150, protein: 2, carbs: 4, fat: 6))
+        #expect(NutritionCalc.totals([]) == .zero)
+    }
 }
