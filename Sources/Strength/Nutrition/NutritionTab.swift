@@ -45,6 +45,7 @@ struct NutritionTab: View {
                     } else {
                         summary
                         logButton
+                        MealRecognitionSetupCard()
                         ForEach(MealSlot.allCases, id: \.self) { mealSection($0) }
                     }
                 }
@@ -176,6 +177,10 @@ struct NutritionTab: View {
             ForEach(items) { entry in
                 Button { sheet = .edit(entry) } label: { EntryRow(entry: entry) }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { sheet = .edit(entry) } label: { Label("Edit", systemImage: "pencil") }
+                        Button(role: .destructive) { delete(entry) } label: { Label("Remove", systemImage: "trash") }
+                    }
             }
             .onDelete { offsets in
                 let ids = offsets.compactMap { items[$0].id }
@@ -246,11 +251,31 @@ struct NutritionTab: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { self.sheet = nil } }
                 }
+                .safeAreaInset(edge: .bottom) {
+                    Button(role: .destructive) {
+                        delete(entry)
+                        self.sheet = nil
+                    } label: {
+                        Label("Remove from \(entry.meal.title)", systemImage: "trash")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .tint(.red)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                }
             }
         }
     }
 
     // MARK: Data
+
+    private func delete(_ entry: FoodLogEntry) {
+        guard let id = entry.id else { return }
+        withAnimation { _ = model.perform { try model.db.deleteEntry(id: id) } }
+    }
 
     private func shiftDay(_ by: Int) {
         offset = max(offset - by, 0)
