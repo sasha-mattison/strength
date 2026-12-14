@@ -144,6 +144,16 @@ The owner lifts on a PPL split and wants to manage their diet in the same app th
   - The model is loaded on demand and unloaded on memory warnings and when idle.
 
 ### Background analysis (owner requirement)
+
+> **Revised 2026-12-13 after the spike** (`2026-12-13-vlm-spike-results.md`):
+> - **What the spike found:** iOS never started background jobs with free signing on the iPhone 14 Plus, and background GPU use isn't available on that phone.
+> - **Owner decision:**
+>   - Analysis runs **only while the app is open**, using **Qwen2.5-VL-3B Q4_K_M on the GPU** (about 30–45 s per photo).
+>   - Jobs are persisted. When the app leaves the foreground, the running job stops and returns to `queued`. It restarts automatically when the app is next active, and nothing is lost.
+>   - The "Analyzing…" card and the rest of the app stay usable during analysis.
+>   - `BGContinuedProcessingTask` is not used.
+>
+> The text below is the original requirement, kept for history.
 - **Starting a job:**
   - Submitting a photo or description creates a **pending analysis job**, persisted in a new `analysisJob` table in `v3`. A job holds the photo file path or text, the meal slot, the date, and a status of `queued`, `running`, `done`, `failed` or `cancelled`. When the job is done, it also holds its result JSON.
   - The capture sheet can be closed right away. The Today screen shows an "Analyzing…" card with progress. When the job finishes, the card becomes "Review 3 items", which opens the review sheet. Nothing is logged until the user reviews it.

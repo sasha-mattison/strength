@@ -386,6 +386,14 @@
 
 ### Task 10: Meal analysis: runner, background task and review
 
+> **Revised after Task 0 (owner decision).** Drop `BGContinuedProcessingTask` and the `BGTaskSchedulerPermittedIdentifiers` key. The runner works only while the app is in the foreground:
+> - On `scenePhase` leaving `.active`, cancel the running inference and set the job back to `queued` with `progress = 0`.
+> - On becoming active, `resumePending()`.
+> - The queued card's copy is "Paused, resumes when Strength is open".
+> - Model: Qwen2.5-VL-3B Q4_K_M + mmproj on the GPU, as pinned in the spike results.
+> - Cap generation at 512 tokens and stop at the closing `]` of the JSON array, so runaway outputs fail fast.
+> - On-device test Step 2 becomes: leave the app mid-analysis, then return; the job restarts and completes.
+
 **Files:**
 - Create `Sources/Strength/Nutrition/MealAnalyzer.swift` and `ReviewSheet.swift`.
 - Modify `Package.swift`: add the llama.cpp `.binaryTarget` exactly as the spike pinned it.
