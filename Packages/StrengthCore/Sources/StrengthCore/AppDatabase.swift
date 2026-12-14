@@ -115,6 +115,95 @@ public final class AppDatabase: @unchecked Sendable {
             try db.alter(table: "templateItem") { t in t.add(column: "supersetGroup", .integer) }
         }
 
+        // v3: nutrition tracking.
+        migrator.registerMigration("v3") { db in
+            try db.create(table: "nutritionProfile") { t in
+                t.primaryKey("id", .integer)
+                t.column("sex", .text).notNull()
+                t.column("birthYear", .integer).notNull()
+                t.column("heightCm", .double).notNull()
+                t.column("activity", .text).notNull()
+                t.column("preset", .text).notNull()
+                t.column("customKcal", .integer)
+                t.column("cutPercent", .double).notNull().defaults(to: -20)
+                t.column("bulkPercent", .double).notNull().defaults(to: 10)
+                t.column("macroMode", .text).notNull()
+                t.column("proteinPerLb", .double).notNull().defaults(to: 1.0)
+                t.column("fatPercent", .double).notNull().defaults(to: 25)
+                t.column("customProtein", .integer)
+                t.column("customCarbs", .integer)
+                t.column("customFat", .integer)
+                t.column("retargetOnWeighIn", .boolean).notNull().defaults(to: true)
+            }
+            try db.create(table: "bodyWeight") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("day", .text).notNull().indexed()
+                t.column("weight", .double).notNull()
+                t.column("unit", .text).notNull()
+                t.column("loggedAt", .datetime).notNull()
+            }
+            try db.create(table: "food") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("name", .text).notNull()
+                t.column("brand", .text)
+                t.column("barcode", .text).indexed()
+                t.column("source", .text).notNull()
+                t.column("kcal", .double).notNull()
+                t.column("protein", .double).notNull()
+                t.column("carbs", .double).notNull()
+                t.column("fat", .double).notNull()
+                t.column("fiber", .double)
+                t.column("sugar", .double)
+                t.column("sodiumMg", .double)
+                t.column("servingGrams", .double)
+                t.column("servingLabel", .text)
+            }
+            try db.create(table: "foodLogEntry") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("day", .text).notNull().indexed()
+                t.column("meal", .text).notNull()
+                t.column("foodId", .integer).references("food", onDelete: .setNull)
+                t.column("name", .text).notNull()
+                t.column("grams", .double).notNull()
+                t.column("servingLabel", .text)
+                t.column("kcal", .double).notNull()
+                t.column("protein", .double).notNull()
+                t.column("carbs", .double).notNull()
+                t.column("fat", .double).notNull()
+                t.column("fiber", .double)
+                t.column("sugar", .double)
+                t.column("sodiumMg", .double)
+                t.column("origin", .text).notNull()
+                t.column("estimated", .boolean).notNull().defaults(to: false)
+                t.column("loggedAt", .datetime).notNull()
+            }
+            try db.create(table: "dailyGoal") { t in
+                t.primaryKey("day", .text)
+                t.column("kcal", .integer).notNull()
+                t.column("protein", .integer).notNull()
+                t.column("carbs", .integer).notNull()
+                t.column("fat", .integer).notNull()
+            }
+            try db.create(table: "analysisJob") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("day", .text).notNull()
+                t.column("meal", .text).notNull()
+                t.column("photoPath", .text)
+                t.column("text", .text)
+                t.column("status", .text).notNull()
+                t.column("progress", .double).notNull().defaults(to: 0)
+                t.column("resultJSON", .text)
+                t.column("error", .text)
+                t.column("createdAt", .datetime).notNull()
+            }
+            // Full-text index over food names, kept in sync with `food` by triggers.
+            try db.create(virtualTable: "foodSearch", using: FTS5()) { t in
+                t.synchronize(withTable: "food")
+                t.tokenizer = .unicode61()
+                t.column("name")
+            }
+        }
+
         return migrator
     }
 }
