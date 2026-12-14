@@ -39,6 +39,14 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = 0
     @State private var epochs = [0, 0, 0, 0]
+    /// Space each page keeps clear at the bottom: measured from where the floating bar really sits.
+    @State private var barTop: CGFloat = 0
+    @State private var pageBottom: CGFloat = 0
+    private var barClearance: CGFloat {
+        // Everything from the bar's top edge to the bottom of the pager, plus breathing room.
+        guard barTop > 0, pageBottom > barTop else { return SwipeTabBar.height + 40 }
+        return pageBottom - barTop + 16
+    }
 
     var body: some View {
         // Paging container so tabs can be swiped; the tab bar is drawn on top as a floating glass capsule.
@@ -55,10 +63,12 @@ struct RootView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .bottom)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pageBottom = $0 }
 
             SwipeTabBar(tab: $tab)
                 .padding(.bottom, 2)
                 .ignoresSafeArea(.keyboard)   // stays put (behind the keyboard) instead of riding on top of it
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
         }
         .onChange(of: tab) { _, new in epochs[new] += 1 }
         .sensoryFeedback(.selection, trigger: tab)
@@ -79,7 +89,7 @@ extension RootView {
         content
             .environment(\.revealEpoch, epochs[index])
             // Keep content clear of the floating tab bar.
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: SwipeTabBar.height) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barClearance) }
             .tag(index)
     }
 }
