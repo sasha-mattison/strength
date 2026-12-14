@@ -68,19 +68,19 @@ final class ModelManager {
     var isReady: Bool { state == .ready }
     var modelURL: URL? { isReady ? Self.fileURL(Self.assets[0]) : nil }
     var projectorURL: URL? { isReady ? Self.fileURL(Self.assets[1]) : nil }
-    /// Anything to delete: finished files, a staged file or resume data.
-    var hasFiles: Bool {
-        let fm = FileManager.default
-        return Self.assets.contains { a in
-            [Self.fileURL(a), Self.stagedURL(a), Self.resumeURL(a)].contains { fm.fileExists(atPath: $0.path(percentEncoded: false)) }
-        }
-    }
+    /// Anything to delete: finished files, a staged file or resume data. Cached by `refreshFiles()`
+    /// so views never touch the disk in `body`.
+    private(set) var hasFiles = false
 
     @ObservationIgnored private var session: URLSession!
     @ObservationIgnored private let sessionDelegate = ModelSessionDelegate()
     @ObservationIgnored private var task: URLSessionDownloadTask?
     @ObservationIgnored private var stopping = false
     @ObservationIgnored private var lastPublished = Date.distantPast
+    /// True until `getAllTasks` has reported what the system is still transferring from an earlier
+    /// launch. `start()` waits for it (see `pendingStart`), so it never creates a duplicate task.
+    @ObservationIgnored private var reattaching = true
+    @ObservationIgnored private var pendingStart = false
     /// From `handleEventsForBackgroundURLSession`; called once the session has delivered everything.
     @ObservationIgnored var backgroundCompletion: (() -> Void)?
 
@@ -97,14 +97,28 @@ final class ModelManager {
         // A transfer started before the app was relaunched keeps running in the system; adopt it.
         session.getAllTasks { tasks in
             let running = tasks.compactMap { $0 as? URLSessionDownloadTask }.first { $0.state == .running || $0.state == .suspended }
-            guard let running else { return }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard self.task == nil else { return }
-                    self.task = running
-                    self.state = .downloading(progress: self.progress(for: running.taskDescription, written: running.countOfBytesReceived))
-                }
+                MainActor.assumeIsolated { self.reattached(running) }
             }
+        }
+    }
+
+    private func reattached(_ running: URLSessionDownloadTask?) {
+        reattaching = false
+        let wantsStart = pendingStart
+        pendingStart = false
+        if let running, task == nil, state != .ready {
+            task = running
+            stopping = false
+            state = .downloading(progress: progress(for: running.taskDescription, written: running.countOfBytesReceived))
+            return
+        }
+        guard task == nil, state != .ready, state != .verifying else { return }
+        // A file fully downloaded before the app quit (or was relaunched for it) but not yet verified.
+        if let next = Self.assets.first(where: { !Self.isInstalled($0) }), Self.size(Self.stagedURL(next)) == next.bytes {
+            verify(next)
+        } else if wantsStart {
+            start()
         }
     }
 
@@ -137,14 +151,26 @@ final class ModelManager {
     private var installedBytes: Int64 { Self.assets.filter(Self.isInstalled).reduce(0) { $0 + $1.bytes } }
 
     private func refreshFromDisk() {
-        canResume = Self.assets.contains { FileManager.default.fileExists(atPath: Self.resumeURL($0).path(percentEncoded: false)) }
+        refreshFiles()
         bytesDone = installedBytes
         if Self.assets.allSatisfy(Self.isInstalled) { state = .ready }
+    }
+
+    /// Recomputes `canResume` and `hasFiles` from what is on disk.
+    private func refreshFiles() {
+        let fm = FileManager.default
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
+        canResume = Self.assets.contains { exists(Self.resumeURL($0)) }
+        hasFiles = Self.assets.contains { a in [Self.fileURL(a), Self.stagedURL(a), Self.resumeURL(a)].contains(where: exists) }
     }
 
     // MARK: Actions
 
     func start() {
+        if reattaching {
+            pendingStart = true
+            return
+        }
         switch state {
         case .downloading, .verifying, .ready: return
         case .notDownloaded, .failed: break
@@ -201,14 +227,14 @@ final class ModelManager {
         for a in Self.assets {
             for url in [Self.fileURL(a), Self.stagedURL(a), Self.resumeURL(a)] { try? FileManager.default.removeItem(at: url) }
         }
-        canResume = false
+        refreshFiles()
         bytesDone = 0
         state = .notDownloaded
     }
 
     private func finishStop() {
         task = nil
-        canResume = Self.assets.contains { FileManager.default.fileExists(atPath: Self.resumeURL($0).path(percentEncoded: false)) }
+        refreshFiles()
         bytesDone = installedBytes
         if state != .ready { state = .notDownloaded }
     }
@@ -233,10 +259,18 @@ final class ModelManager {
     }
 
     /// The file is already moved to its staged location (see the delegate).
+    /// Accepts the current task, or (with no current task) one that the system finished for an
+    /// earlier launch; anything else is a stray and is ignored.
     fileprivate func finished(task: URLSessionDownloadTask, staged: Bool, httpStatus: Int?) {
-        guard let asset = asset(named: task.taskDescription) else { return }
-        if task === self.task { self.task = nil }
+        guard let asset = asset(named: task.taskDescription), !stopping else { return }
+        if let current = self.task {
+            guard task === current else { return }
+        } else if state == .verifying || state == .ready {
+            return
+        }
+        self.task = nil
         try? FileManager.default.removeItem(at: Self.resumeURL(asset))
+        refreshFiles()
         guard staged else {
             state = .failed(httpStatus.map { "Download failed (HTTP \($0)). Tap to retry." } ?? "Download failed. Tap to retry.")
             return
@@ -252,7 +286,7 @@ final class ModelManager {
             saveResumeData(data, for: asset)
         }
         self.task = nil
-        canResume = Self.assets.contains { FileManager.default.fileExists(atPath: Self.resumeURL($0).path(percentEncoded: false)) }
+        refreshFiles()
         let reason = (error as NSError).code == NSURLErrorNotConnectedToInternet ? "No connection" : error.localizedDescription
         state = .failed("Download stopped: \(reason). Tap to resume.")
     }
@@ -265,13 +299,18 @@ final class ModelManager {
     private func saveResumeData(_ data: Data, for asset: ModelAsset) {
         try? data.write(to: Self.resumeURL(asset), options: .atomic)
         Self.excludeFromBackup(Self.resumeURL(asset))
-        canResume = true
+        refreshFiles()
     }
 
     private func verify(_ asset: ModelAsset) {
         state = .verifying
         let staged = Self.stagedURL(asset)
+        // Hashing 1.9 GB takes seconds; keep running if this happens during a background wake-up,
+        // until the next file's transfer has been handed to the session.
+        let app = UIApplication.shared
+        let background = app.beginBackgroundTask(withName: "Verify model download")
         Task {
+            defer { if background != .invalid { app.endBackgroundTask(background) } }
             let ok = await Task.detached(priority: .userInitiated) {
                 Self.size(staged) == asset.bytes && (try? sha256(of: staged)) == asset.sha256
             }.value
@@ -293,7 +332,7 @@ final class ModelManager {
                 }
             } else {
                 try? fm.removeItem(at: staged)
-                canResume = false
+                refreshFiles()
                 bytesDone = installedBytes
                 state = .failed(Self.corruptedMessage)
             }

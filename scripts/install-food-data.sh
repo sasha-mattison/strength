@@ -28,7 +28,11 @@ mkdir -p "$CACHE/download"
 if [[ ! -f "$CSV" ]]; then
     echo "Downloading $CSV_URL"
     curl -fL --retry 5 -C - -o "$CACHE/download/products.csv.gz.part" "$CSV_URL"
-    gzip -t "$CACHE/download/products.csv.gz.part"
+    if ! gzip -t "$CACHE/download/products.csv.gz.part"; then
+        rm -f "$CACHE/download/products.csv.gz.part"
+        echo "Download was corrupt, run again" >&2
+        exit 1
+    fi
     mv "$CACHE/download/products.csv.gz.part" "$CSV"
 fi
 
