@@ -138,4 +138,112 @@ import Testing
         let db = try AppDatabase.inMemory()
         _ = try db.searchFoods("chicken, \"breast\" (raw) AND* -x:")
     }
+
+    @Test func customKcalNotRounded() {
+        var p = profile(.custom)
+        p.customKcal = 2505
+        #expect(NutritionCalc.targets(profile: p, weightKg: 80, on: testDate).kcal == 2505)
+    }
+
+    // MARK: Repository
+
+    private var utc: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal
+    }
+
+    private var ny: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        return cal
+    }
+
+    private func entry(_ day: String, _ kcal: Double, meal: MealSlot = .lunch, at: Date = Date()) -> FoodLogEntry {
+        FoodLogEntry(day: day, meal: meal, name: "x", grams: 100, kcal: kcal, protein: 10, carbs: 10, fat: 10,
+                     origin: .manual, loggedAt: at)
+    }
+
+    @Test func weighInRetargetsToday() throws {
+        let db = try AppDatabase.inMemory()
+        let now = testDate, day = "2026-12-13"
+        try db.saveNutritionProfile(profile(.maintain), now: now, calendar: utc)
+        #expect(try db.goal(for: day, now: now, calendar: utc) == nil)
+        try db.logBodyWeight(176.37, unit: .lb, at: now, calendar: utc)
+        #expect(try db.goal(for: day, now: now, calendar: utc)?.kcal == 2760)
+        try db.logBodyWeight(85, unit: .kg, at: now, calendar: utc)
+        let g85 = try #require(try db.goal(for: day, now: now, calendar: utc))
+        #expect(g85.kcal != 2760)
+        #expect(try db.bodyWeights(since: nil).count == 1)
+        var p = profile(.maintain)
+        p.retargetOnWeighIn = false
+        try db.saveNutritionProfile(p, now: now, calendar: utc)
+        try db.logBodyWeight(90, unit: .kg, at: now, calendar: utc)
+        #expect(try db.goal(for: day, now: now, calendar: utc) == g85)
+        #expect(abs(try #require(try db.latestWeightKg()) - 90) < 0.001)
+    }
+
+    @Test func pastDayKeepsItsGoal() throws {
+        let db = try AppDatabase.inMemory()
+        let now = testDate, day = "2026-12-13"
+        try db.saveNutritionProfile(profile(.maintain), now: now, calendar: utc)
+        try db.logBodyWeight(80, unit: .kg, at: now, calendar: utc)
+        _ = try db.addEntry(entry(day, 500, at: now), calendar: utc)
+        try db.saveNutritionProfile(profile(.cut), now: now.addingTimeInterval(86400), calendar: utc)
+        #expect(try db.goal(for: day, now: now, calendar: utc)?.kcal == 2760)
+    }
+
+    @Test func noProfileNeverPersistsDefault() throws {
+        let db = try AppDatabase.inMemory()
+        _ = try db.addEntry(entry("2026-12-13", 100))
+        #expect(try db.nutritionProfile() == nil)
+        #expect(try db.goal(for: "2026-12-13") == nil)
+    }
+
+    @Test func entriesGroupedByDay() throws {
+        let db = try AppDatabase.inMemory()
+        let cal = ny
+        let late = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 59))!
+        let early = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 0, minute: 1))!
+        // 23:59 New York is already Dec 14 in UTC.
+        #expect(late.dayKey(utc) == "2026-12-14")
+        _ = try db.addEntry(entry(late.dayKey(cal), 100, at: late), calendar: cal)
+        _ = try db.addEntry(entry(early.dayKey(cal), 200, at: early), calendar: cal)
+        #expect(try db.entries(day: "2026-12-13").map(\.kcal) == [100])
+        #expect(try db.entries(day: "2026-12-14").map(\.kcal) == [200])
+    }
+
+    @Test func entriesSortedByMealThenTime() throws {
+        let db = try AppDatabase.inMemory()
+        let t = testDate
+        _ = try db.addEntry(entry("2026-12-13", 1, meal: .snacks, at: t))
+        _ = try db.addEntry(entry("2026-12-13", 3, meal: .breakfast, at: t.addingTimeInterval(60)))
+        _ = try db.addEntry(entry("2026-12-13", 2, meal: .breakfast, at: t))
+        #expect(try db.entries(day: "2026-12-13").map(\.kcal) == [2, 3, 1])
+        var e = try db.entries(day: "2026-12-13")[0]
+        e.kcal = 9
+        try db.updateEntry(e)
+        try db.deleteEntry(id: e.id!)
+        #expect(try db.entries(day: "2026-12-13").map(\.kcal) == [3, 1])
+    }
+
+    @Test func weeklyAveragesIgnoreEmptyDays() throws {
+        let db = try AppDatabase.inMemory()
+        let cal = utc
+        let end = testDate // Sunday 2026-12-13
+        let weekStart = try #require(cal.dateInterval(of: .weekOfYear, for: end)?.start)
+        let d1 = weekStart.dayKey(cal)
+        let d2 = weekStart.addingTimeInterval(2 * 86400).dayKey(cal)
+        _ = try db.addEntry(entry(d1, 1000))
+        _ = try db.addEntry(entry(d1, 1000))
+        _ = try db.addEntry(entry(d2, 3000))
+        let weeks = try db.weeklyAverages(weeks: 2, endingOn: end, calendar: cal)
+        #expect(weeks.count == 2)
+        let last = try #require(weeks.last)
+        #expect(last.weekStart == weekStart)
+        #expect(last.avg.kcal == 2500 && last.daysLogged == 2)
+        #expect(weeks[0].daysLogged == 0 && weeks[0].avg == .zero)
+        let totals = try db.dailyTotals(from: d1, to: d2)
+        #expect(totals[d1]?.kcal == 2000 && totals[d2]?.kcal == 3000)
+    }
 }

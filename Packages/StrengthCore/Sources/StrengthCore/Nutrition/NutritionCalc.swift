@@ -24,14 +24,14 @@ public enum NutritionCalc {
     static let lbPerKg = 2.20462262185
 
     /// Mifflin–St Jeor BMR times the activity factor.
-    public static func maintenanceKcal(profile: NutritionProfile, weightKg: Double, on date: Date) -> Double {
-        let age = Double(Calendar.current.component(.year, from: date) - profile.birthYear)
+    public static func maintenanceKcal(profile: NutritionProfile, weightKg: Double, on date: Date, calendar: Calendar = .current) -> Double {
+        let age = Double(calendar.component(.year, from: date) - profile.birthYear)
         let base = 10 * weightKg + 6.25 * profile.heightCm - 5 * age + (profile.sex == .male ? 5 : -161)
         return base * profile.activity.factor
     }
 
-    public static func targets(profile: NutritionProfile, weightKg: Double, on date: Date) -> DailyGoal {
-        let maintenance = maintenanceKcal(profile: profile, weightKg: weightKg, on: date)
+    public static func targets(profile: NutritionProfile, weightKg: Double, on date: Date, calendar: Calendar = .current) -> DailyGoal {
+        let maintenance = maintenanceKcal(profile: profile, weightKg: weightKg, on: date, calendar: calendar)
         let rawKcal: Double
         switch profile.preset {
         case .maintain: rawKcal = maintenance
@@ -39,7 +39,9 @@ public enum NutritionCalc {
         case .bulk: rawKcal = maintenance * (1 + profile.bulkPercent / 100)
         case .custom: rawKcal = Double(profile.customKcal ?? Int(maintenance.rounded()))
         }
-        let kcal = Int((rawKcal / 10).rounded() * 10)
+        // A typed custom value is used exactly; computed values round to 10.
+        let kcal = (profile.preset == .custom && profile.customKcal != nil)
+            ? profile.customKcal! : Int((rawKcal / 10).rounded() * 10)
 
         let protein: Int, fat: Int, carbs: Int
         switch profile.macroMode {
