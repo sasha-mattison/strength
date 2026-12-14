@@ -32,6 +32,8 @@ struct SettingsView: View {
                 }
                 .themedRow(model.palette)
 
+                MealRecognitionSettingsSection()
+
                 Section("App icon") {
                     AppIconPicker()
                 }

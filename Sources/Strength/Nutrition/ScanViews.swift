@@ -184,7 +184,7 @@ struct BarcodeScanView: View {
     @State private var dataInstalled = false
     @State private var typed = ""
 
-    private static let downloadText = "Download food data in Settings"
+    private static let downloadText = "Food data not installed. See Settings"
 
     var body: some View {
         Group {
@@ -227,7 +227,7 @@ struct BarcodeScanView: View {
             .ignoresSafeArea(edges: .bottom)
             VStack(spacing: 10) {
                 if !dataInstalled, phase == .scanning {
-                    pill("\(Self.downloadText) to look up packaged foods. Foods you've saved still match.")
+                    pill("\(Self.downloadText). Foods you've saved still match.")
                 }
                 resultPanel
             }
@@ -297,7 +297,7 @@ struct BarcodeScanView: View {
             BoardCaption(code)
             Text("Not found. Scan the label instead?").font(.headline)
             if !dataInstalled {
-                Text("\(Self.downloadText) to look up packaged foods.")
+                Text("\(Self.downloadText).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -334,7 +334,7 @@ struct BarcodeScanView: View {
             .themedRow(model.palette)
 
             if !dataInstalled, phase == .scanning {
-                Section { Text("\(Self.downloadText) to look up packaged foods. Foods you've saved still match.") }
+                Section { Text("\(Self.downloadText). Foods you've saved still match.") }
                     .themedRow(model.palette)
             }
             switch phase {

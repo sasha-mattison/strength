@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 public struct EstimatedItem: Codable, Hashable, Sendable {
     public var name: String
@@ -226,4 +229,121 @@ extension AppDatabase {
     public func requeueRunningJobs() throws {
         try writer.write { try $0.execute(sql: "UPDATE analysisJob SET status = 'queued', progress = 0 WHERE status = 'running'") }
     }
+}
+
+// MARK: - File checksum
+
+/// Lowercase hex SHA-256 of a file, read through a `FileHandle` in `chunkSize` pieces so memory
+/// stays flat on multi-GB model files. Uses CryptoKit where it exists (fast on device) and the
+/// pure-Swift `SHA256Digest` elsewhere (Linux tests).
+public func sha256(of url: URL, chunkSize: Int = 1 << 20) throws -> String {
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    #if canImport(CryptoKit)
+    var hasher = CryptoKit.SHA256()
+    #else
+    var hasher = SHA256Digest()
+    #endif
+    while true {
+        let done: Bool = try autoreleasepool {
+            guard let chunk = try handle.read(upToCount: max(chunkSize, 1)), !chunk.isEmpty else { return true }
+            hasher.update(data: chunk)
+            return false
+        }
+        if done { break }
+    }
+    #if canImport(CryptoKit)
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    #else
+    return hasher.finalizeHex()
+    #endif
+}
+
+#if !canImport(ObjectiveC)
+/// Linux has no autorelease pools; just run the body.
+@inline(__always) private func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body() }
+#endif
+
+/// Streaming SHA-256 (FIPS 180-4) in pure Swift, so checksums work in core on Linux.
+public struct SHA256Digest {
+    private static let k: [UInt32] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ]
+
+    private var h: [UInt32] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+    private var buffer: [UInt8] = []
+    /// Total message length in bytes; 64-bit so files over 512 MB (2^32 bits) hash correctly.
+    private var length: UInt64 = 0
+
+    public init() { buffer.reserveCapacity(64) }
+
+    public mutating func update(_ data: Data) { update(data: data) }
+
+    public mutating func update(data: Data) {
+        length &+= UInt64(data.count)
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var i = 0
+            if !buffer.isEmpty {
+                let take = min(64 - buffer.count, bytes.count)
+                buffer.append(contentsOf: bytes[0..<take])
+                i = take
+                if buffer.count == 64 {
+                    buffer.withUnsafeBufferPointer { compress($0.baseAddress!) }
+                    buffer.removeAll(keepingCapacity: true)
+                }
+            }
+            while bytes.count - i >= 64 {
+                compress(bytes.baseAddress! + i)
+                i += 64
+            }
+            if i < bytes.count { buffer.append(contentsOf: bytes[i...]) }
+        }
+    }
+
+    public mutating func finalizeHex() -> String {
+        let bits = length &* 8
+        var tail = buffer
+        tail.append(0x80)
+        while tail.count % 64 != 56 { tail.append(0) }
+        for shift in stride(from: 56, through: 0, by: -8) { tail.append(UInt8(truncatingIfNeeded: bits >> UInt64(shift))) }
+        tail.withUnsafeBufferPointer { p in
+            for offset in stride(from: 0, to: p.count, by: 64) { compress(p.baseAddress! + offset) }
+        }
+        buffer.removeAll()
+        return h.map { word in
+            let s = String(word, radix: 16)
+            return String(repeating: "0", count: 8 - s.count) + s
+        }.joined()
+    }
+
+    private mutating func compress(_ block: UnsafePointer<UInt8>) {
+        var w = [UInt32](repeating: 0, count: 64)
+        for t in 0..<16 {
+            w[t] = UInt32(block[t * 4]) << 24 | UInt32(block[t * 4 + 1]) << 16 | UInt32(block[t * 4 + 2]) << 8 | UInt32(block[t * 4 + 3])
+        }
+        for t in 16..<64 {
+            let s0 = w[t - 15].rotr(7) ^ w[t - 15].rotr(18) ^ (w[t - 15] >> 3)
+            let s1 = w[t - 2].rotr(17) ^ w[t - 2].rotr(19) ^ (w[t - 2] >> 10)
+            w[t] = w[t - 16] &+ s0 &+ w[t - 7] &+ s1
+        }
+        var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7]
+        for t in 0..<64 {
+            let t1 = hh &+ (e.rotr(6) ^ e.rotr(11) ^ e.rotr(25)) &+ ((e & f) ^ (~e & g)) &+ Self.k[t] &+ w[t]
+            let t2 = (a.rotr(2) ^ a.rotr(13) ^ a.rotr(22)) &+ ((a & b) ^ (a & c) ^ (b & c))
+            hh = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ t2
+        }
+        h[0] &+= a; h[1] &+= b; h[2] &+= c; h[3] &+= d; h[4] &+= e; h[5] &+= f; h[6] &+= g; h[7] &+= hh
+    }
+}
+
+private extension UInt32 {
+    @inline(__always) func rotr(_ n: UInt32) -> UInt32 { (self >> n) | (self << (32 - n)) }
 }

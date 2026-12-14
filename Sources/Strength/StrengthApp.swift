@@ -6,6 +6,8 @@ import UserNotifications
 struct StrengthApp: App {
     @State private var model: AppModel?
     @State private var startupError: String?
+    @Environment(\.scenePhase) private var scenePhase
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let notificationDelegate = NotificationDelegate()
 
     init() {
@@ -23,7 +25,11 @@ struct StrengthApp: App {
                     ProgressView("Loading…")
                 }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { FoodDataLocation.refresh() }
+            }
             .task {
+                FoodDataLocation.refresh()
                 guard model == nil else { return }
                 do {
                     model = AppModel(db: try AppDatabase.onDisk())

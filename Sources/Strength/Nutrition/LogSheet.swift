@@ -35,6 +35,8 @@ struct LogSheet: View {
                 }
                 .themedRow(model.palette)
 
+                MealRecognitionSetupCard()
+
                 Section {
                     ForEach(results) { food in
                         NavigationLink(value: food) { FoodRow(food: food) }

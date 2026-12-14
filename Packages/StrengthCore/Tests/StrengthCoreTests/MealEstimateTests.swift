@@ -133,3 +133,42 @@ import Testing
         #expect(try db.jobs(day: "2026-12-14").isEmpty)
     }
 }
+
+@Suite struct SHA256FileTests {
+    private func temp(_ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sha-\(UUID().uuidString)")
+        try data.write(to: url)
+        return url
+    }
+
+    @Test func sha256OfFile() throws {
+        let url = try temp(Data("abc".utf8))
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try sha256(of: url) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    @Test func sha256OfEmptyFile() throws {
+        let url = try temp(Data())
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try sha256(of: url) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    }
+
+    /// A million "a"s read in odd-sized chunks: crosses block, chunk and padding boundaries.
+    @Test func sha256OfMillionAInChunks() throws {
+        let url = try temp(Data(repeating: UInt8(ascii: "a"), count: 1_000_000))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let expected = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        #expect(try sha256(of: url) == expected)
+        #expect(try sha256(of: url, chunkSize: 1000 - 1) == expected)
+    }
+
+    @Test func sha256TwoBlockMessage() {
+        var h = SHA256Digest()
+        h.update(Data("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".utf8))
+        #expect(h.finalizeHex() == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+    }
+
+    @Test func missingFileThrows() {
+        #expect(throws: (any Error).self) { try sha256(of: URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString)")) }
+    }
+}
