@@ -46,7 +46,8 @@ public final class ProductStore: Sendable {
         queue = try DatabaseQueue(path: url.path, configuration: config)
     }
 
-    /// The product as an unsaved food (`id` nil, `source` .off), or nil when absent or unusable.
+    /// The product as an unsaved food (`id` nil, `source` .off), or nil when absent or unusable
+    /// (no name, or kcal, protein, carbs or fat missing or out of range: values are never invented).
     public func food(barcode: String) throws -> Food? {
         let keys = Barcode.variants(barcode)
         guard !keys.isEmpty else { return nil }
@@ -59,13 +60,13 @@ public final class ProductStore: Sendable {
                 return v
             }
             let name = (row["name"] as String?)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !name.isEmpty, let kcal = value("kcal", 0...1000) else { return nil }
+            guard !name.isEmpty, let kcal = value("kcal", 0...1000), let protein = value("protein", 0...100),
+                  let carbs = value("carbs", 0...100), let fat = value("fat", 0...100) else { return nil }
             let brand = (row["brand"] as String?).flatMap { $0.isEmpty ? nil : $0 }
             let label = (row["servingLabel"] as String?).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) }
             return Food(name: String(name.prefix(200)), brand: brand, barcode: (row["barcode"] as String?).flatMap(Barcode.normalized),
                         source: .off, kcal: kcal,
-                        protein: value("protein", 0...100) ?? 0, carbs: value("carbs", 0...100) ?? 0,
-                        fat: value("fat", 0...100) ?? 0,
+                        protein: protein, carbs: carbs, fat: fat,
                         fiber: value("fiber", 0...100), sugar: value("sugar", 0...100),
                         sodiumMg: value("sodiumMg", 0...100_000),
                         servingGrams: value("servingGrams", 0.1...5000), servingLabel: label)

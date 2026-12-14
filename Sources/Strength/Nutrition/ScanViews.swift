@@ -164,17 +164,21 @@ struct BarcodeScanView: View {
     let makeLabelDraft: (Food) -> FoodLogEntry
     let onLabelSave: (FoodLogEntry) -> Bool
 
-    /// One barcode, one lookup: detections are ignored unless `.scanning`.
+    /// One barcode, one lookup: detections are ignored, and the camera stopped, unless `.scanning`.
     private enum Phase: Equatable {
         case scanning
         case found(Food)
-        case missing(String)
+        /// `code` as shown; `barcode` the canonical form saved with a label-scanned food (nil if invalid).
+        case missing(code: String, barcode: String?)
+        case failed(String)
     }
+
+    private struct LabelTarget: Hashable { let barcode: String? }
 
     @Environment(AppModel.self) private var model
     @State private var phase = Phase.scanning
     @State private var editing: Food?
-    @State private var labelFor: String?
+    @State private var labelScan: LabelTarget?
     @State private var camera: AVAuthorizationStatus?
     @State private var liveScanAvailable = false
     @State private var dataInstalled = false
@@ -205,14 +209,15 @@ struct BarcodeScanView: View {
         .navigationDestination(item: $editing) { food in
             EntryEditor(draft: makeDraft(food), food: food, onSave: { onSave($0, food) })
         }
-        .navigationDestination(item: $labelFor) { code in
-            LabelScanView(barcode: code, makeDraft: makeLabelDraft, onSave: onLabelSave)
+        .navigationDestination(item: $labelScan) { target in
+            LabelScanView(barcode: target.barcode, makeDraft: makeLabelDraft, onSave: onLabelSave)
         }
     }
 
     private var liveScan: some View {
         ZStack(alignment: .bottom) {
-            DataScannerView(dataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])], multipleItems: false) { items in
+            DataScannerView(dataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])], multipleItems: false,
+                            active: phase == .scanning && editing == nil && labelScan == nil) { items in
                 for case .barcode(let b) in items {
                     guard let code = b.payloadStringValue else { continue }
                     lookUp(code, isUPCE: b.observation.symbology == .upce)
@@ -246,8 +251,7 @@ struct BarcodeScanView: View {
                     .font(.board(.caption, weight: .semibold))
                     .foregroundStyle(.secondary)
                 HStack {
-                    Button("Scan again", systemImage: "arrow.counterclockwise") { phase = .scanning }
-                        .buttonStyle(.bordered)
+                    scanAgain
                     Button { editing = food } label: { Text("Log it").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
                 }
@@ -255,8 +259,12 @@ struct BarcodeScanView: View {
             }
             .padding()
             .background(.regularMaterial, in: .rect(cornerRadius: 14))
-        case .missing(let code):
-            missPanel(code)
+        case .missing(let code, let barcode):
+            missPanel(code, barcode: barcode)
+                .padding()
+                .background(.regularMaterial, in: .rect(cornerRadius: 14))
+        case .failed(let message):
+            failedPanel(message)
                 .padding()
                 .background(.regularMaterial, in: .rect(cornerRadius: 14))
         }
@@ -271,7 +279,20 @@ struct BarcodeScanView: View {
             .background(.regularMaterial, in: .rect(cornerRadius: 10))
     }
 
-    private func missPanel(_ code: String) -> some View {
+    private var scanAgain: some View {
+        Button("Scan again", systemImage: "arrow.counterclockwise") { phase = .scanning }
+            .buttonStyle(.bordered)
+    }
+
+    private func failedPanel(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Couldn't look that up").font(.headline)
+            Text(message).font(.footnote).foregroundStyle(.secondary)
+            scanAgain.controlSize(.large)
+        }
+    }
+
+    private func missPanel(_ code: String, barcode: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             BoardCaption(code)
             Text("Not found. Scan the label instead?").font(.headline)
@@ -281,9 +302,8 @@ struct BarcodeScanView: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Button("Scan again", systemImage: "arrow.counterclockwise") { phase = .scanning }
-                    .buttonStyle(.bordered)
-                Button { labelFor = code } label: {
+                scanAgain
+                Button { labelScan = LabelTarget(barcode: barcode) } label: {
                     Label("Scan label", systemImage: "doc.text.viewfinder").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -325,8 +345,10 @@ struct BarcodeScanView: View {
                     Button { editing = food } label: { Label("Log \(food.name)", systemImage: "plus.circle") }
                 }
                 .themedRow(model.palette)
-            case .missing(let code):
-                Section { missPanel(code) }.themedRow(model.palette)
+            case .missing(let code, let barcode):
+                Section { missPanel(code, barcode: barcode) }.themedRow(model.palette)
+            case .failed(let message):
+                Section { failedPanel(message) }.themedRow(model.palette)
             }
         }
         .themedList(model.palette)
@@ -339,19 +361,19 @@ struct BarcodeScanView: View {
     }
 
     private func lookUp(_ code: String, isUPCE: Bool) {
-        guard phase == .scanning, editing == nil, labelFor == nil else { return }
-        let key = (isUPCE ? Barcode.expandUPCE(code).flatMap(Barcode.normalized) : nil) ?? Barcode.normalized(code) ?? code
+        guard phase == .scanning, editing == nil, labelScan == nil else { return }
+        let barcode = (isUPCE ? Barcode.expandUPCE(code).flatMap(Barcode.normalized) : nil) ?? Barcode.normalized(code)
         dataInstalled = FoodDataLocation.isInstalled
         let products = FoodDataLocation.products()
-        guard let result = model.read({ try model.db.lookupBarcode(code, products: products, isUPCE: isUPCE) }) else {
-            phase = .missing(key)
-            return
-        }
-        if let food = result {
-            phase = .found(food)
-            editing = food
-        } else {
-            phase = .missing(key)
+        do {
+            if let food = try model.db.lookupBarcode(code, products: products, isUPCE: isUPCE) {
+                phase = .found(food)
+                editing = food
+            } else {
+                phase = .missing(code: barcode ?? code, barcode: barcode)
+            }
+        } catch {
+            phase = .failed(error.localizedDescription)
         }
     }
 }
@@ -601,10 +623,13 @@ enum CameraAccess {
     }
 }
 
-/// VisionKit live scanner. Calls `onItems` with every change in the recognised items.
+/// VisionKit live scanner. Calls `onItems` with every change in the recognised items. Scans only
+/// while `active`: turn it off when a screen is pushed over it, so two capture sessions never run.
+/// Turning it back on starts a fresh session, so a code still in view is recognised again.
 struct DataScannerView: UIViewControllerRepresentable {
     let dataTypes: Set<DataScannerViewController.RecognizedDataType>
     var multipleItems = true
+    var active = true
     let onItems: @MainActor ([RecognizedItem]) -> Void
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -614,12 +639,24 @@ struct DataScannerView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ vc: DataScannerViewController, context: Context) {
-        guard !vc.isScanning else { return }
-        try? vc.startScanning()
-        guard context.coordinator.task == nil else { return }
+        let c = context.coordinator
+        if !active {
+            c.task?.cancel()
+            c.task = nil
+            if vc.isScanning { vc.stopScanning() }
+            return
+        }
+        // Not scanning while active (first show, re-activated, or the session was interrupted): restart.
+        guard !vc.isScanning || c.task == nil else { return }
+        c.task?.cancel()
+        vc.stopScanning()
+        do { try vc.startScanning() } catch { c.task = nil; return }
         let onItems = onItems
-        context.coordinator.task = Task { @MainActor in
-            for await items in vc.recognizedItems { onItems(items) }
+        c.task = Task { @MainActor in
+            for await items in vc.recognizedItems {
+                if Task.isCancelled { break }
+                onItems(items)
+            }
         }
     }
 

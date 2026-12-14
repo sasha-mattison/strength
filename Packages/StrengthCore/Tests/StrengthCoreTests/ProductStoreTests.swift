@@ -3,7 +3,8 @@ import GRDB
 import Testing
 @testable import StrengthCore
 
-/// Fixture built by scripts/build-off.py from a 9-row sample: 3 US products survive.
+/// Fixture: scripts/build-off.py's output for a 10-row sample (3 US products survive), plus one
+/// row with NULL protein added by hand (0070000000048) to check the store never invents macros.
 @Suite struct ProductStoreTests {
     private func store() throws -> ProductStore {
         let url = try #require(Bundle.module.url(forResource: "off-sample", withExtension: "sqlite", subdirectory: "Fixtures"))
@@ -28,8 +29,9 @@ import Testing
         #expect(food.barcode == "0012345678905")
     }
 
-    @Test func missingMacroIsZeroAndUnknownIsNil() throws {
+    @Test func missingMacroIsNotFound() throws {
         let s = try store()
+        #expect(try s.food(barcode: "0070000000048") == nil)
         #expect(try s.food(barcode: "0049000028911")?.protein == 0)
         #expect(try s.food(barcode: "0000000000000") == nil)
         #expect(try s.food(barcode: "not a code") == nil)
@@ -53,6 +55,13 @@ import Testing
                              kcal: 400, protein: 20, carbs: 40, fat: 15))
         #expect(try db.lookupBarcode("070000000017", products: nil)?.name == "Bar")
         #expect(try db.food(barcode: "0070000000024") == nil)
+    }
+
+    @Test func invalidBarcodeIsNotStored() throws {
+        let db = try AppDatabase.inMemory()
+        let saved = try db.saveFood(Food(name: "Odd", barcode: "12345", source: .label,
+                                         kcal: 100, protein: 1, carbs: 1, fat: 1))
+        #expect(saved.barcode == nil)
     }
 
     @Test func logFoodSavesOFFProductOnce() throws {

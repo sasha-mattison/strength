@@ -29,8 +29,8 @@ extension AppDatabase {
         }
     }
 
-    /// Inserts (no id) or updates a food and returns it with its id. A valid barcode is stored in
-    /// its canonical form (`Barcode.normalized`).
+    /// Inserts (no id) or updates a food and returns it with its id. A barcode is stored in its
+    /// canonical form (`Barcode.normalized`); one that isn't a valid code is dropped.
     @discardableResult
     public func saveFood(_ food: Food) throws -> Food {
         try writer.write { try Self.saveFood(food, $0) }
@@ -38,7 +38,7 @@ extension AppDatabase {
 
     private static func saveFood(_ food: Food, _ db: Database) throws -> Food {
         var saved = food
-        saved.barcode = food.barcode.map { Barcode.normalized($0) ?? $0 }
+        saved.barcode = food.barcode.flatMap(Barcode.normalized)
         try saved.save(db)
         return saved
     }

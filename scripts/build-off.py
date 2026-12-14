@@ -11,8 +11,11 @@ Usage: python3 -I scripts/build-off.py INPUT.csv[.gz] OUTPUT.sqlite [--max-mb N]
 Streams the tab-separated export row by row (gzip or plain), so memory stays flat. Keeps
 products whose countries_tags include en:united-states and that have energy-kcal_100g, and
 writes table product(barcode TEXT PRIMARY KEY, name, brand, kcal, protein, carbs, fat, fiber,
-sugar, sodiumMg, servingGrams, servingLabel), then PRAGMA page_size=4096; VACUUM. If the file is
-over --max-mb (default 150), products missing protein, carbs or fat are dropped.
+sugar, sodiumMg, servingGrams, servingLabel), then PRAGMA page_size=4096; VACUUM.
+
+Products missing protein, carbs or fat are always dropped: the app never invents macro values,
+and the size budget needs them gone anyway. If the result is still over --max-mb (default 150),
+nothing is written to OUTPUT and the script exits non-zero.
 
 Barcodes use the same canonical form as StrengthCore's Barcode.normalized: digits only, a
 12-digit UPC-A gets a leading 0 (EAN-13), 14-digit GTINs with a leading 0 lose it; 8 and 13
@@ -72,10 +75,12 @@ def product(r):
         return None
     brand = text((r.get("brands") or "").split(",")[0], 100)
     macro = lambda key: number(r.get(key), 0, 100)
+    protein, carbs, fat = macro("proteins_100g"), macro("carbohydrates_100g"), macro("fat_100g")
+    if protein is None or carbs is None or fat is None:
+        return None
     sodium = number(r.get("sodium_100g"), 0, 100)
     serving = number(r.get("serving_quantity"), 0.1, 5000)
-    return (barcode, name, brand, kcal, macro("proteins_100g"), macro("carbohydrates_100g"),
-            macro("fat_100g"), macro("fiber_100g"), macro("sugars_100g"),
+    return (barcode, name, brand, kcal, protein, carbs, fat, macro("fiber_100g"), macro("sugars_100g"),
             None if sodium is None else round(sodium * 1000, 1), serving, text(r.get("serving_size"), 60))
 
 
@@ -103,7 +108,7 @@ def main():
     db.execute("""CREATE TABLE product(barcode TEXT PRIMARY KEY, name TEXT NOT NULL, brand TEXT,
         kcal REAL NOT NULL, protein REAL, carbs REAL, fat REAL, fiber REAL, sugar REAL, sodiumMg REAL,
         servingGrams REAL, servingLabel TEXT)""")
-    seen = kept = 0
+    seen = 0
     batch = []
     for r in rows(src):
         seen += 1
@@ -119,18 +124,12 @@ def main():
     db.commit()
     kept = db.execute("SELECT COUNT(*) FROM product").fetchone()[0]
     db.execute("VACUUM")
+    db.close()
     print(f"read {seen} rows, kept {kept} products, {size_mb(tmp):.2f} MB")
     if size_mb(tmp) > max_mb:
-        db.execute("DELETE FROM product WHERE protein IS NULL OR carbs IS NULL OR fat IS NULL")
-        db.commit()
-        db.execute("VACUUM")
-        kept = db.execute("SELECT COUNT(*) FROM product").fetchone()[0]
-        print(f"over {max_mb:g} MB: dropped products missing protein, carbs or fat; "
-              f"kept {kept} products, {size_mb(tmp):.2f} MB")
-    db.close()
+        os.remove(tmp)
+        sys.exit(f"over {max_mb:g} MB: {out} not written")
     os.replace(tmp, out)
-    if size_mb(out) > max_mb:
-        sys.exit(f"still over {max_mb:g} MB")
 
 
 if __name__ == "__main__":
