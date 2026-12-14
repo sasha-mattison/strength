@@ -23,6 +23,15 @@ struct SettingsView: View {
                 }
                 .themedRow(model.palette)
 
+                Section("Nutrition") {
+                    NavigationLink {
+                        GoalsView()
+                    } label: {
+                        Label("Nutrition goals", systemImage: "target")
+                    }
+                }
+                .themedRow(model.palette)
+
                 Section("App icon") {
                     AppIconPicker()
                 }

@@ -38,7 +38,7 @@ struct StrengthApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var tab = 0
-    @State private var epochs = [0, 0, 0]
+    @State private var epochs = [0, 0, 0, 0]
 
     var body: some View {
         // Paging container so tabs can be swiped; the tab bar is drawn on top as a floating glass capsule.
@@ -49,8 +49,9 @@ struct RootView: View {
 
             TabView(selection: $tab) {
                 page(WorkoutTab(), index: 0)
-                page(HistoryTab(), index: 1)
-                page(TemplatesTab(), index: 2)
+                page(NutritionTab(), index: 1)
+                page(HistoryTab(), index: 2)
+                page(TemplatesTab(), index: 3)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .bottom)
@@ -92,6 +93,7 @@ struct SwipeTabBar: View {
 
     private let items: [(title: String, icon: String)] = [
         ("Workout", "figure.strengthtraining.traditional"),
+        ("Nutrition", "fork.knife"),
         ("History", "chart.bar.xaxis"),
         ("Templates", "list.bullet.rectangle"),
     ]
@@ -109,7 +111,7 @@ struct SwipeTabBar: View {
                         Text(items[i].title).font(.caption2.weight(.semibold))
                     }
                     .foregroundStyle(tab == i ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    .frame(width: 94, height: 54)
+                    .frame(width: 80, height: 54)
                     .background {
                         if tab == i {
                             Capsule()
